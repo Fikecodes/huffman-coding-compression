@@ -1,182 +1,375 @@
-# Huffman Coding for Data Compression (C++17)
+# Huffman Coding for Data Compression
 
-A from-scratch implementation of Huffman coding in C++ (`huffman.cpp`). It
-compresses and decompresses any file (text or binary) and reports how close the
-result is to the theoretical optimum.
+## 1. Project Overview
 
-> **Author / course / date:** _fill in_
+This project is a complete, modular **C++17** implementation of **Huffman Coding** for lossless file compression and decompression. Developed as a university-level Data Structures and Algorithms (DAA) project, it implements every stage of the algorithm from scratch—byte frequency analysis, deterministic min-priority queue construction, Huffman binary tree building, prefix-free variable-length code generation, true bit-level packing/unpacking (`BitWriter` and `BitReader`), a self-contained binary `.huff` archive format, information-theoretic statistics (including Shannon entropy), and an automated C++ test suite.
 
----
+## 2. Problem Statement
 
-## 1. Contributions
+Standard uncompressed text and binary files store every symbol using a fixed 8-bit byte (`ASCII` or `UTF-8` byte stream), regardless of how often each symbol occurs. In structured text—such as English prose or source code—symbol frequencies are highly skewed: spaces and common vowels appear far more often than punctuation or rare uppercase letters. Assigning fixed 8-bit codes wastes storage space. The problem is to design and implement a lossless, deterministic, bit-level compressor in C++ that exploits symbol frequency skewness without losing a single byte during decompression.
 
-What this project implements, in the order it was built:
+## 3. Objectives
 
-1. **Frequency analysis** with a fixed 256-entry counter array (O(n), no hashing).
-2. **Huffman tree construction** using `std::priority_queue` as a min-heap, with a deterministic tie-breaking rule so the compressor and decompressor always build the identical tree.
-3. **Memory-safe node ownership** through a `std::deque<Node>` arena (no manual `new`/`delete`, no leaks, stable pointers).
-4. **Code generation** by a depth-first walk of the tree (left edge = `0`, right edge = `1`).
-5. **Bit-level output**: codes packed MSB-first into bytes, last byte zero-padded; the decoder stops after the stored original length, so padding is never misread.
-6. **A binary file format** (section 5) with a magic number, so foreign files are rejected.
-7. **Decoder** that rebuilds the tree from the stored frequency table and walks it bit by bit.
-8. **Edge-case handling**: empty input, a single distinct symbol (given a 1-bit code instead of a 0-bit code), truncated or corrupt files.
-9. **Efficiency report**: Shannon entropy, average code length, payload ratio, total ratio, and an automatic round-trip check on every demo run.
-10. **Command-line interface**: `demo`, `compress`, `decompress`.
+- Implement Huffman coding manually from scratch in modern C++ without third-party compression libraries.
+- Analyze byte frequencies across arbitrary files (ASCII, whitespace, UTF-8, and binary data) using bounded memory.
+- Construct a deterministic Huffman binary tree using a custom-comparator `std::priority_queue`.
+- Generate prefix-free variable-length binary codes via recursive tree traversal.
+- Perform genuine bit-level I/O (`BitWriter` and `BitReader`) rather than storing `'0'`/`'1'` text strings.
+- Design a portable, little-endian `.huff` binary archive format with strict header and payload validation.
+- Compute and display compression efficiency metrics alongside Shannon entropy $H(X)$.
+- Verify lossless round-trip accuracy and edge cases through automated unit and integration tests.
 
----
+## 4. Features
 
-## 2. Build and run
+- **True Bit-Level Compression & Decompression**: Packs variable-length Huffman codes MSB-first into 8-bit bytes and tracks exact valid bit counts to handle final-byte padding safely.
+- **Deterministic Tree Construction**: Breaks equal-frequency ties using a monotonic node creation sequence ID so generated trees and codes are reproducible across platforms.
+- **Streaming File I/O**: Reads and writes files in 64 KB chunks so large inputs compress and decompress with minimal RAM usage.
+- **Self-Contained Portable Archive Format**: Stores a 2069-byte little-endian header (`HUFF` magic, version, original size, 256-entry frequency table, valid bit count).
+- **Strict Archive Validation**: Rejects truncated headers, mismatched magic signatures, unsupported versions, overflowing or inconsistent frequency totals, mismatched bit counts, and trailing garbage.
+- **Full CLI Interface**: Supports `compress`, `decompress`, `codes`, `analyze`, `demo`, and `--help`, with safe overwrite protection (`--force` or interactive prompt).
+- **Information-Theoretic Analytics**: Computes original size, unique symbols, total encoded bits, theoretical payload, actual archive size, header overhead, compression ratio, space savings, average code length, and Shannon entropy.
 
-Requires any C++17 compiler (g++, clang++, MinGW).
+## 5. How Huffman Coding Works
+
+Huffman coding assigns **shorter binary codewords to more frequent symbols** and **longer codewords to less frequent symbols**, while guaranteeing the **prefix-free property** (no codeword is a prefix of any other codeword). Because no codeword is a prefix of another, the compressed bitstream can be decoded unambiguously from left to right without delimiter characters.
+
+### Compression Flowchart
+
+```mermaid
+flowchart TD
+    A["Input File (Bytes)"] --> B["Frequency Analysis (256-entry table)"]
+    B --> C["Create Leaf Nodes & Push to Min-Priority Queue"]
+    C --> D{"Queue size > 1?"}
+    D -- Yes --> E["Pop Two Lowest-Frequency Nodes"]
+    E --> F["Create Internal Node (sum of frequencies)"]
+    F --> G["Push Internal Node Back to Queue"]
+    G --> D
+    D -- No --> H["Remaining Node = Huffman Tree Root"]
+    H --> I["Recursive Traversal (0 = Left, 1 = Right) -> Code Table"]
+    I --> J["Write 2069-byte Binary Archive Header"]
+    J --> K["BitWriter: Pack Variable-Length Bits into Bytes"]
+    K --> L["Flush Final Padded Byte -> Output .huff Archive"]
+```
+
+### Decompression Flowchart
+
+```mermaid
+flowchart TD
+    A["Input .huff Archive"] --> B["Read & Validate 2069-byte Header (Magic, Version, Sizes)"]
+    B --> C{"Header & Payload Valid?"}
+    C -- No --> D["Report Clear Error & Abort"]
+    C -- Yes --> E["Reconstruct Huffman Tree from Frequency Table"]
+    E --> F["Initialize BitReader with Valid Encoded Bit Count"]
+    F --> G{"Decoded Bytes < Original Size?"}
+    G -- Yes --> H["Read Bits & Traverse Tree (0 = Left, 1 = Right)"]
+    H --> I{"Reached Leaf Node?"}
+    I -- No --> H
+    I -- Yes --> J["Emit Leaf Byte & Reset to Root"]
+    J --> G
+    G -- No --> K["Flush Output Stream -> Restored File"]
+```
+
+## 6. Algorithm Explanation
+
+1. **Frequency Analysis**: Scan the input file as unsigned bytes (`0..255`) and count occurrences in `std::array<std::uint64_t, 256>`.
+2. **Leaf Creation**: Create a `HuffmanNode` leaf for each byte with non-zero frequency and insert it into a min-priority queue.
+3. **Greedy Tree Merging**: Repeatedly extract the two nodes with the smallest frequencies, merge them under a new internal `HuffmanNode` whose frequency is their sum, and reinsert the internal node until one root node remains.
+4. **Code Generation**: Traverse the tree recursively, appending `'0'` on left edges and `'1'` on right edges. When only one unique symbol exists, assign it the 1-bit code `"0"`.
+5. **Bit-Level Encoding**: Write the binary header, then re-stream the input file, mapping each byte to its bit string via `BitWriter`, which packs bits into bytes and pads the final byte cleanly.
+6. **Decoding**: Read and validate the header, rebuild the exact same Huffman tree from the stored frequency table, and read `validEncodedBits` bits through `BitReader` until `originalSize` bytes are emitted.
+
+For a deeper mathematical discussion, see [algorithm_explanation.md](docs/algorithm_explanation.md).
+
+## 7. Data Structures Used
+
+| Data Structure | Purpose | Why Chosen |
+|---|---|---|
+| `HuffmanNode` (Binary Tree Node) | Represents leaf symbols and internal merge nodes | Models hierarchical prefix decisions (`0` left, `1` right) with `std::unique_ptr` RAII ownership |
+| `std::priority_queue` (Min-Heap) | Always selects the two smallest-frequency subtrees | Gives $O(\log k)$ extract-min and insert instead of $O(k)$ linear scans |
+| `std::array<std::uint64_t, 256>` | Byte frequency table | Constant-time $O(1)$ indexing across all 256 possible byte values with fixed memory |
+| `std::array<std::string, 256>` | Huffman code lookup table | Constant-time $O(1)$ symbol-to-code lookup during encoding |
+| `std::vector<std::uint8_t>` / `char` | 64 KB streaming I/O buffers | Minimizes system calls while bounding RAM regardless of input file size |
+
+## 8. Project Architecture
+
+The codebase separates tree construction, bit-level stream packing, file management, statistics, and codec orchestration into independent modules:
+
+- `HuffmanNode` / `HuffmanTree`: Tree representation, min-heap merging, and recursive code generation.
+- `BitWriter` / `BitReader`: Bit-granularity packing and extraction over binary C++ streams.
+- `FileManager`: Portable file existence checks, size inspection, same-path guards, and streaming byte comparison.
+- `Statistics`: Computation and ASCII-table formatting of compression metrics and Shannon entropy.
+- `HuffmanCodec`: End-to-end compression, archive serialization/validation, and decompression pipeline.
+- `main.cpp`: Thin CLI dispatcher for user commands and overwrite confirmation.
+
+Detailed class diagrams and module contracts are documented in [architecture.md](docs/architecture.md) and [code_walkthrough.md](docs/code_walkthrough.md).
+
+## 9. Project Folder Structure
+
+```text
+DAA/
+├── CMakeLists.txt
+├── README.md
+├── LICENSE
+├── .gitignore
+├── include/
+│   ├── BitReader.hpp
+│   ├── BitWriter.hpp
+│   ├── FileManager.hpp
+│   ├── HuffmanCodec.hpp
+│   ├── HuffmanNode.hpp
+│   ├── HuffmanTree.hpp
+│   └── Statistics.hpp
+├── src/
+│   ├── BitReader.cpp
+│   ├── BitWriter.cpp
+│   ├── FileManager.cpp
+│   ├── HuffmanCodec.cpp
+│   ├── HuffmanTree.cpp
+│   ├── Statistics.cpp
+│   └── main.cpp
+├── tests/
+│   ├── test_compression.cpp
+│   ├── test_decompression.cpp
+│   ├── test_edge_cases.cpp
+│   ├── test_huffman_tree.cpp
+│   ├── test_main.cpp
+│   └── test_statistics.cpp
+├── examples/
+│   ├── README.md
+│   └── sample.txt
+├── docs/
+│   ├── algorithm_explanation.md
+│   ├── architecture.md
+│   ├── code_walkthrough.md
+│   ├── complexity_analysis.md
+│   ├── compression_analysis.md
+│   ├── defense_questions.md
+│   ├── project_report.md
+│   └── screenshots/
+├── output/
+│   └── .gitkeep
+└── scripts/
+    ├── build.bat
+    ├── run_demo.bat
+    └── test.bat
+```
+
+## 10. Technologies Used
+
+- **Language**: C++ (C++17 standard in `CMakeLists.txt`; compatible with GCC/MinGW, Clang, and MSVC)
+- **Standard Library**: `<iostream>`, `<fstream>`, `<vector>`, `<queue>`, `<array>`, `<string>`, `<cstdint>`, `<memory>`, `<cmath>`, `<iomanip>`, `<sstream>`, `<stdexcept>`, `<algorithm>`, `<limits>`
+- **Build System**: CMake (with fallback direct `g++` batch script for Windows MinGW environments without CMake)
+- **Testing**: Custom automated C++ test suite integrated with CTest
+- **Version Control**: Git / GitHub
+
+## 11. System Requirements
+
+- Operating System: Windows 10/11, Linux, or macOS
+- C++ Compiler: GCC (`g++`), MinGW-w64 / TDM-GCC, Clang, or MSVC supporting C++14/C++17
+- CMake 3.14+ (optional on Windows if using `scripts\build.bat` fallback with `g++`)
+- Git 2.x
+
+## 12. Installation Instructions
+
+Clone the repository and navigate to the project directory:
 
 ```bash
-g++ -std=c++17 -O2 -Wall -Wextra -o huffman huffman.cpp
+git clone <your-repository-url>
+cd DAA
 ```
+
+## 13. Compilation Instructions
+
+### Option A: Using CMake (Recommended for C++17 / CTest environments)
 
 ```bash
-./huffman                              # demo on a built-in sentence
-./huffman demo "any text"              # demo on your own text
-./huffman compress   input.txt out.huf # compress a file
-./huffman decompress out.huf back.txt  # decompress a file
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
 ```
 
-On Windows PowerShell use `.\huffman.exe`. Verify a round trip with
-`fc.exe /b input.txt back.txt` (Windows) or `cmp input.txt back.txt`
-(Linux/macOS).
+### Option B: Using Windows Batch Scripts (Works with CMake or MinGW `g++`)
 
----
-
-## 3. How the algorithm works
-
-1. Count how often each byte value occurs.
-2. Make one leaf node per used byte value and put all leaves in a min-heap keyed by frequency.
-3. Repeat until one node remains: remove the two lowest-frequency nodes, create a parent whose frequency is their sum, and insert the parent.
-4. Walk the finished tree. Going left appends `0`, going right appends `1`. The path to a leaf is that symbol's code.
-5. Replace each input byte with its code and pack the bits into bytes.
-
-Every symbol sits at a leaf, so no code is a prefix of another and the bit
-stream can be decoded without separators. Frequent symbols end up near the root
-(short codes); rare symbols end up deep (long codes).
-
-**Decoding:** rebuild the same tree from the stored frequencies, start at the
-root, follow `0` = left / `1` = right for each bit, and when a leaf is reached
-output its symbol and return to the root. Stop after the original number of
-bytes has been produced.
-
----
-
-## 4. Design decisions
-
-### Data structures
-
-| Choice | Why | Alternatives considered |
-| --- | --- | --- |
-| `std::array<uint64_t, 256>` for frequencies | Alphabet is fixed and tiny; O(1) increment, no hashing, cache-friendly | `unordered_map` (slower; only useful for huge alphabets such as words) |
-| `std::priority_queue` as a **min-heap** | The algorithm only needs "extract smallest" and "insert": O(log k) each, so building the tree is O(k log k) | Sorted array/list (O(k) per insert); two-queue method (O(k) but needs pre-sorted input and is harder to read) |
-| Custom comparator `NodeGreater` | The STL heap is a max-heap by default; reversing the comparison gives a min-heap | `std::greater` on a wrapper type |
-| Tie-break on creation order (`order` field) | Equal frequencies could otherwise yield different trees; if encoder and decoder disagree, decoding produces garbage | Storing the tree itself in the file (larger) |
-| `std::deque<Node>` arena | `push_back` never invalidates references, so the raw `Node*` in the heap stay valid; automatic cleanup | `unique_ptr` per node (cannot move out of `priority_queue::top()`); `vector<Node>` (reallocation invalidates pointers) |
-| Code table as `std::array<std::string, 256>` | Simple and readable for learning; direct lookup by byte value | Integer code + length (faster, less readable) |
-| Store the frequency table in the header | The decoder can rebuild the identical tree from it | Store the tree shape or only code lengths |
-
-### Complexity
-
-Let n = input bytes, k = distinct byte values (k <= 256).
-
-| Phase | Time | Extra space |
-| --- | --- | --- |
-| Count frequencies | O(n) | O(1) (256 counters) |
-| Build tree | O(k log k) | O(k) |
-| Assign codes | O(k) | O(k) |
-| Encode | O(n + output bits) | O(output) |
-| Decode | O(output bits), one bit per step | O(output) |
-
-Since k is bounded by 256, the tree phases are effectively constant; total
-running time is dominated by the O(n) passes over the data.
-
----
-
-## 5. Compressed file format (`HUF1`)
-
-```
-offset  size  field
-0       4     magic "HUF1"
-4       8     original size in bytes (little-endian)
-12      2     number of distinct symbols k
-14      5*k   k entries: symbol (1 byte) + frequency (4 bytes, little-endian)
-14+5k   ...   packed code bits, MSB first, last byte zero-padded
+```bat
+scripts\build.bat
+scripts\test.bat
 ```
 
-Header size = 14 + 5k bytes. Frequencies are limited to 32 bits (inputs of
-4 GB or more per symbol are rejected with an error).
+In our verified Windows environment (`g++.exe (tdm64-1) 4.9.2`), `scripts\build.bat` compiled both `build\huffman.exe` and `build\huffman_tests.exe` cleanly with `-Wall -Wextra -Wpedantic` and zero warnings.
 
----
+## 14. Usage Instructions
 
-## 6. Compression efficiency
+```text
+huffman compress <input_file> <output_archive> [--force|-f]
+huffman decompress <input_archive> <output_file> [--force|-f]
+huffman codes <input_file>
+huffman analyze <input_file>
+huffman demo
+huffman --help
+```
 
-### Theory
+- If the output file already exists during `compress` or `decompress`, the CLI prompts for confirmation `[y/N]` unless `--force` (`-f`) is supplied.
+- Identical input and output paths are always rejected to prevent overwriting source data.
 
-Shannon entropy `H = -sum p_i * log2(p_i)` is the minimum average number of
-bits per symbol for coding each byte independently. Huffman coding is optimal
-among prefix codes and guarantees `H <= L < H + 1`, where L is the average code
-length.
+## 15. Command Examples
 
-### Demo results
+```bash
+# Display help
+./build/huffman --help
 
-| Input | Symbols | H (bits) | L (bits) | Payload | Header | Total |
-| --- | --- | --- | --- | --- | --- | --- |
-| `"this is an example of a huffman tree"` (36 bytes) | 16 | 3.714 | 3.750 | 135 bits = 17 bytes (46.9 %) | 94 bytes | 111 bytes |
-| `"hello huffman"` (13 bytes) | 10 | 3.239 | 3.308 | 43 bits = 6 bytes (41.3 %) | 64 bytes | 70 bytes |
+# Run built-in live demonstration
+./build/huffman demo
 
-In both cases L lies between H and H + 1, as the theory guarantees.
+# Inspect generated Huffman codes for a file
+./build/huffman codes examples/sample.txt
 
-### Measured file results
+# Analyze compression efficiency and Shannon entropy
+./build/huffman analyze examples/sample.txt
 
-| Input | Original | Compressed | Result |
-| --- | --- | --- | --- |
-| Repetitive English text | 19,200 bytes | 10,809 bytes | about 56 % of original |
-| Random bytes | 20,000 bytes | 21,294 bytes | grew by 6.5 % |
+# Compress a file into a binary .huff archive
+./build/huffman compress examples/sample.txt output/sample.huff --force
 
-### Observations
+# Decompress the archive back to original text
+./build/huffman decompress output/sample.huff output/restored.txt --force
+```
 
-* **Small inputs are dominated by the header.** For the 36-byte sentence the payload is only 17 bytes, but the frequency table costs 94 bytes, so the total (111) is larger than the original. The payload ratio (46.9 %) shows the real Huffman gain; the total ratio only becomes good once the file is a few KB or larger.
-* **Random data cannot be compressed.** All byte values are about equally likely (H close to 8 bits), so Huffman gives no gain and the header makes the file larger.
-* **Skewed data compresses well.** Text with an uneven letter distribution shrinks substantially.
-* **Limit of the method:** Huffman codes each symbol independently with a whole number of bits. It cannot exploit repeated phrases (as LZ77 does) or fractional bit lengths (as arithmetic coding does).
+## 16. Sample Output
 
----
+Actual output captured from running `.\build\huffman.exe demo`:
 
-## 7. Testing
+```text
+=====================================================================
+         HUFFMAN CODING FOR DATA COMPRESSION - LIVE DEMO
+=====================================================================
 
-Every `demo` run performs an automatic round-trip check (`compress` then
-`decompress`, compared with the original). Also verified:
+[Part 1] Small Bit-Level Walkthrough
+Original text (11 bytes): "AAAAABBBCCD"
 
-* the two demo sentences above
-* empty input (`./huffman demo ""`) and a single repeated character (`./huffman demo "aaaa"`: H = 0, L = 1 bit)
-* a 19 KB text file and 20 KB of random bytes, compressed, decompressed and compared byte for byte with `cmp`
-* compiled with `-Wall -Wextra`: no warnings
+Frequency & Generated Huffman Code Table:
++-----------------+------------+--------+------------------------------+
+| Symbol          |  Frequency | Length | Huffman Code                 |
++-----------------+------------+--------+------------------------------+
+| 'A'             |          5 |      1 | 0                            |
+| 'B'             |          3 |      2 | 10                           |
+| 'C'             |          2 |      3 | 111                          |
+| 'D'             |          1 |      3 | 110                          |
++-----------------+------------+--------+------------------------------+
 
-Corrupt or foreign files are rejected with an error message (bad magic number,
-truncated data, invalid tree path).
+Encoded bit sequence (20 bits vs 88 uncompressed ASCII bits):
+00000101010111111110
 
----
+[Part 2] Realistic File Compression & Decompression Verification
+Original text (241 bytes):
+"Data structures and algorithms are fundamental to computer science. Huffman coding is a greedy algorithm used for lossless data compression. It assigns shorter binary codes to frequent characters and longer codes to less frequent characters."
 
-## 8. Known limitations
+Compression Statistics (including 2069-byte self-contained header):
++----------------------------------+---------------------------+
+| Metric                           | Value                     |
++----------------------------------+---------------------------+
+| Original Size (bytes)            |                       241 |
+| Unique Symbols                   |                        25 |
+| Total Encoded Bits               |                      1001 |
+| Theoretical Payload Size         |              125.12 bytes |
+| Actual Encoded Payload (bytes)   |                       126 |
+| Archive Header Overhead (bytes)  |                      2069 |
+| Actual Archive Size (bytes)      |                      2195 |
+| Compression Ratio                |                0.1098 : 1 |
+| Space Savings (%)                |                 -810.79 % |
+| Average Code Length (bits/sym)   |                    4.1535 |
+| Shannon Entropy (bits/sym)       |                    4.1166 |
++----------------------------------+---------------------------+
 
-* The whole file is read into memory (no streaming).
-* The header stores a full frequency table (5 bytes per symbol), which is costly for small files.
-* The code table uses strings of `'0'`/`'1'`, which is clear but slower than integer codes.
-* Decoding is bit by bit.
-* One set of codes for the whole file (no adaptation to changing data).
-* Symbols are bytes, so Unicode text is treated as raw bytes.
-* Incompressible data grows slightly.
+Decompressed text (241 bytes):
+"Data structures and algorithms are fundamental to computer science. Huffman coding is a greedy algorithm used for lossless data compression. It assigns shorter binary codes to frequent characters and longer codes to less frequent characters."
 
----
+Byte-for-byte verification (Original == Restored): PASSED (EXACT MATCH)
+```
 
-## 9. Files
+## 17. Compression Statistics
 
-- `huffman.cpp` — the complete C++17 program
-- `README.md` — project documentation
-- `input.txt` — sample text input for compression tests
-- `.gitignore` — ignores compiled binaries and `.huf` test outputs
+Measured results obtained by running `.\build\huffman.exe analyze` across different file sizes and data distributions:
 
+| Test Input | Original Size | Unique Symbols | Encoded Payload | Archive Size (incl. 2069 B header) | Compression Ratio | Space Savings | Avg Code Length | Shannon Entropy |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `examples/sample.txt` (tiny prose) | 242 B | 26 | 127 B | 2,196 B | 0.1102 : 1 | -807.44 % | 4.1736 bits | 4.1383 bits |
+| `src/HuffmanCodec.cpp` (C++ code) | 15,259 B | 84 | 9,093 B | 11,162 B | 1.3670 : 1 | 26.85 % | 4.7669 bits | 4.7491 bits |
+| Repeated English prose (~10 KB) | 10,890 B | 26 | 5,682 B | 7,751 B | 1.4050 : 1 | 28.82 % | 4.1736 bits | 4.1383 bits |
+| Repeated English prose (~100 KB) | 101,640 B | 26 | 53,025 B | 55,094 B | 1.8448 : 1 | 45.79 % | 4.1736 bits | 4.1383 bits |
+| Uniform random binary (50 KB) | 50,000 B | 256 | 50,000 B | 52,069 B | 0.9603 : 1 | -4.14 % | 8.0000 bits | 7.9959 bits |
+
+> **Key Insight**: Every `.huff` archive includes a fixed 2,069-byte header storing the 256-entry 64-bit frequency table. For tiny inputs (such as 242 bytes), header overhead exceeds payload savings, producing negative space savings. As file size grows, header overhead amortizes and overall space savings approach the theoretical payload reduction ($\approx 47.8\%$ on the sample prose). See [compression_analysis.md](docs/compression_analysis.md) for details.
+
+## 18. Time Complexity
+
+Let $n$ be the number of input bytes, $k \le 256$ be the number of unique byte symbols, $L$ be the maximum Huffman code length, and $B$ be the total number of encoded bits:
+
+- **Frequency Analysis**: $O(n)$
+- **Priority Queue & Tree Construction**: $O(k \log k)$ (with $k \le 256$, this is effectively constant relative to large $n$)
+- **Code Generation**: $O(k)$
+- **Compression (Encoding)**: $O(n \cdot L)$ in general, or $O(n)$ for a fixed 256-byte alphabet since $L \le 255$
+- **Decompression (Decoding)**: $O(B + n)$
+
+Full derivations appear in [complexity_analysis.md](docs/complexity_analysis.md).
+
+## 19. Space Complexity
+
+- **Huffman Tree & Code Table (Auxiliary Space)**: $O(k)$ where $k \le 256$ (at most $2k - 1 \le 511$ nodes).
+- **Streaming I/O Buffers**: $O(1)$ fixed 64 KB buffers.
+- **Total Memory Usage**: $O(k)$ auxiliary space plus constant I/O buffers, independent of file size $n$.
+
+## 20. Advantages
+
+- **Lossless Accuracy**: Byte-for-byte identical reconstruction for all text and binary files.
+- **Optimal Symbol-by-Symbol Prefix Code**: Achieves the minimum expected codeword length among all prefix-free byte-level codes, staying within $[H(X), H(X) + 1)$ bits per symbol.
+- **Simple, Fast Decoding**: Tree traversal decodes each bit in $O(1)$ time without backtracking.
+
+## 21. Limitations
+
+- **Header Overhead on Small Files**: Storing a 2,069-byte frequency table makes small archives larger than the original file.
+- **Static Two-Pass Model**: Requires reading the input file twice during compression (once for frequencies, once for encoding).
+- **Byte-Level Granularity**: Cannot assign fractional bits per symbol (unlike Arithmetic Coding) or exploit multi-byte repeated phrases (unlike LZ77/LZ78/DEFLATE).
+- **High-Entropy Data**: Uniformly distributed or already compressed files (ZIP, JPEG, random bytes) cannot be compressed further.
+
+## 22. Testing
+
+All 5 automated test suites in `tests/` were compiled and executed via `build\huffman_tests.exe`, covering:
+- Empty files, single-character inputs, repeated characters, skewed frequencies, and equal frequencies.
+- Bit-level packing (`BitWriter`) and bit-count-bounded reading (`BitReader`).
+- Spaces, tabs, CRLF/LF newlines, UTF-8 multi-byte sequences, all 256 byte values (`0x00..0xFF`), and ~300 KB large files.
+- Corrupted magic signatures, unsupported versions, inconsistent original sizes, invalid bit counts, truncated headers, truncated payloads, trailing bytes, missing files, and same-path protection.
+- Statistics and Shannon entropy formulas, including safe zero-division handling.
+
+**Observed Result**: `ALL TEST SUITES PASSED (0 failures)` across all 5 suites.
+
+## 23. Future Improvements
+
+- **Compact Sparse Headers**: Store only non-zero `(symbol, frequency)` pairs or canonical Huffman code lengths to shrink header overhead from 2,069 bytes down to tens of bytes.
+- **Canonical Huffman Coding**: Reconstruct codes strictly from symbol bit lengths for faster table-based decoding and smaller headers.
+- **Hybrid LZ77 + Huffman (DEFLATE-style)**: Combine dictionary phrase matching with Huffman entropy coding for higher compression on repetitive text.
+- **Multi-File / Directory Archiving**: Bundle directory trees and metadata inside a single archive.
+
+## 24. Team Contributions
+
+> *Note for academic submission: Fill in your group member details (maximum 5 members) and actual Git commit contributions below.*
+
+| Member Name | Student ID | Role / Module Owned | GitHub Username |
+|---|---|---|---|
+| *[Student 1]* | *[ID]* | *HuffmanNode & HuffmanTree* | *[@handle]* |
+| *[Student 2]* | *[ID]* | *BitWriter, BitReader & Archive Format* | *[@handle]* |
+| *[Student 3]* | *[ID]* | *HuffmanCodec & FileManager* | *[@handle]* |
+| *[Student 4]* | *[ID]* | *Statistics & CLI Interface* | *[@handle]* |
+| *[Student 5]* | *[ID]* | *Automated Tests & Documentation* | *[@handle]* |
+
+## 25. Author Information
+
+- **Course**: Data Structures and Algorithms (DAA)
+- **Project**: Huffman Coding for Data Compression (C++17)
+- **License**: [MIT License](LICENSE)
+- **Additional Documentation**:
+  - [Academic Project Report](docs/project_report.md)
+  - [Algorithm Explanation](docs/algorithm_explanation.md)
+  - [Complexity Analysis](docs/complexity_analysis.md)
+  - [Compression Analysis](docs/compression_analysis.md)
+  - [System Architecture](docs/architecture.md)
+  - [Code Walkthrough](docs/code_walkthrough.md)
+  - [Defense Questions & Answers](docs/defense_questions.md)

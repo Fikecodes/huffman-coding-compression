@@ -1,0 +1,1 @@
+Data structures and algorithms are fundamental to computer science. Huffman coding is a greedy algorithm used for lossless data compression. It assigns shorter binary codes to frequent characters and longer codes to less frequent characters.

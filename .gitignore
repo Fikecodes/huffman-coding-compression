@@ -1,10 +1,36 @@
+# Build directories
+build/
+cmake-build-*/
+out/
+
 # Compiled binaries and object files
-huffman
-huffman.exe
+*.exe
+*.out
+*.app
 *.o
 *.obj
-*.out
-*.exe
+*.a
+*.lib
+*.so
+*.dll
+*.dylib
+*.pdb
+*.ilk
 
-# Compressed test artifacts
+# Generated compressed and temporary files
+*.huff
 *.huf
+*.tmp
+*.bak
+*.log
+output/*
+!output/.gitkeep
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
