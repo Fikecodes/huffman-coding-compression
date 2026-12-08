@@ -29,18 +29,19 @@ What this project implements, in the order it was built:
 
 Requires any C++17 compiler (g++, clang++, MinGW).
 
-```
+```bash
 g++ -std=c++17 -O2 -Wall -Wextra -o huffman huffman.cpp
 ```
 
-```
-./huffman                       # demo on a built-insentence             
-./huffman compress   
-  input.txt
+```bash
+./huffman                              # demo on a built-in sentence
+./huffman demo "any text"              # demo on your own text
+./huffman compress   input.txt out.huf # compress a file
+./huffman decompress out.huf back.txt  # decompress a file
 ```
 
 On Windows PowerShell use `.\huffman.exe`. Verify a round trip with
-`fc.exe /b input.txt` (Windows) or `cmp input.txt`
+`fc.exe /b input.txt back.txt` (Windows) or `cmp input.txt back.txt`
 (Linux/macOS).
 
 ---
@@ -68,26 +69,27 @@ bytes has been produced.
 
 ### Data structures
 
-| Choice                               |      Why                                                | Alternatives considered 
-|`std::array<uint64_t,256>`for frequenc| Alphabet is fixedandtiny; O(1)increment,  no hashing, cache-friendly  |                                                          `unordered_map` (slower; only useful for huge alphabets such as words) |
-| `std::priority_queue`as a**min-heap**| The algorithm only needs "extract smallest" and "insert": O(log k) each, so building the tree is O(k log k) |         Sorted array/list (O(k) per insert); two-queue method (O(k) but needs pre-sorted input and is harder to read) |
-| Custom comparator `NodeGreater`      | The STL heap is a max-heap by default; reversing the comparison gives a min-heap                                          | `std::greater` on a wrapper type |
+| Choice | Why | Alternatives considered |
+| --- | --- | --- |
+| `std::array<uint64_t, 256>` for frequencies | Alphabet is fixed and tiny; O(1) increment, no hashing, cache-friendly | `unordered_map` (slower; only useful for huge alphabets such as words) |
+| `std::priority_queue` as a **min-heap** | The algorithm only needs "extract smallest" and "insert": O(log k) each, so building the tree is O(k log k) | Sorted array/list (O(k) per insert); two-queue method (O(k) but needs pre-sorted input and is harder to read) |
+| Custom comparator `NodeGreater` | The STL heap is a max-heap by default; reversing the comparison gives a min-heap | `std::greater` on a wrapper type |
 | Tie-break on creation order (`order` field) | Equal frequencies could otherwise yield different trees; if encoder and decoder disagree, decoding produces garbage | Storing the tree itself in the file (larger) |
 | `std::deque<Node>` arena | `push_back` never invalidates references, so the raw `Node*` in the heap stay valid; automatic cleanup | `unique_ptr` per node (cannot move out of `priority_queue::top()`); `vector<Node>` (reallocation invalidates pointers) |
-| Code table as `std::array<std::string,256>` | Simple and readable for learning; direct lookup by byte value | Integer code + length (faster, less readable) |
+| Code table as `std::array<std::string, 256>` | Simple and readable for learning; direct lookup by byte value | Integer code + length (faster, less readable) |
 | Store the frequency table in the header | The decoder can rebuild the identical tree from it | Store the tree shape or only code lengths |
 
 ### Complexity
 
 Let n = input bytes, k = distinct byte values (k <= 256).
 
-| Phase             | Time                             | Extra space  
-
-| Count frequencies | O(n)                             | O(1) (256 counters) 
-| Build tree        | O(k log k)                       | O(k) 
-| Assign codes      | O(k)                             | O(k) 
-| Encode            | O(n + output bits)               | O(output) 
-| Decode            | O(output bits), one bit per steps| O(output) 
+| Phase | Time | Extra space |
+| --- | --- | --- |
+| Count frequencies | O(n) | O(1) (256 counters) |
+| Build tree | O(k log k) | O(k) |
+| Assign codes | O(k) | O(k) |
+| Encode | O(n + output bits) | O(output) |
+| Decode | O(output bits), one bit per step | O(output) |
 
 Since k is bounded by 256, the tree phases are effectively constant; total
 running time is dominated by the O(n) passes over the data.
@@ -121,17 +123,19 @@ length.
 
 ### Demo results
 
-| Input                  |Symb|H(bits)|L(bits)|Payload                 | Header  | Total 
-|huffman tree`(36 bytes) |16  |3.714  |3.750  |135bits=17bytes(46.9 %) | 94 bytes| 111 bytes
-|hellohuffman`(13 bytes) | 10 | 3.239 | 3.308 |43bits=6bytes(41.3%)    | 64bytes | 70 bytes 
+| Input | Symbols | H (bits) | L (bits) | Payload | Header | Total |
+| --- | --- | --- | --- | --- | --- | --- |
+| `"this is an example of a huffman tree"` (36 bytes) | 16 | 3.714 | 3.750 | 135 bits = 17 bytes (46.9 %) | 94 bytes | 111 bytes |
+| `"hello huffman"` (13 bytes) | 10 | 3.239 | 3.308 | 43 bits = 6 bytes (41.3 %) | 64 bytes | 70 bytes |
 
 In both cases L lies between H and H + 1, as the theory guarantees.
 
 ### Measured file results
 
-| Input                   | Original     | Compressed  | Result 
-| Repetitive English text | 19,200 bytes | 10,809 bytes|about56 %oforiginal
-| Random bytes            | 20,000 bytes | 21,294 bytes| grew by 6.5 % |
+| Input | Original | Compressed | Result |
+| --- | --- | --- | --- |
+| Repetitive English text | 19,200 bytes | 10,809 bytes | about 56 % of original |
+| Random bytes | 20,000 bytes | 21,294 bytes | grew by 6.5 % |
 
 ### Observations
 
@@ -171,5 +175,8 @@ truncated data, invalid tree path).
 
 ## 9. Files
 
-huffman.cpp    the complete program
-README.md      this document                   
+- `huffman.cpp` — the complete C++17 program
+- `README.md` — project documentation
+- `input.txt` — sample text input for compression tests
+- `.gitignore` — ignores compiled binaries and `.huf` test outputs
+

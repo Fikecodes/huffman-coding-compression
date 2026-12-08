@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <queue>
 #include <stdexcept>
 #include <string>
@@ -130,7 +131,8 @@ void putU(Bytes& out, std::uint64_t v, int nbytes) {
     for (int i = 0; i < nbytes; ++i) out.push_back(static_cast<Byte>(v >> (8 * i)));
 }
 std::uint64_t getU(const Bytes& in, std::size_t& pos, int nbytes) {
-    if (pos + nbytes > in.size()) throw std::runtime_error("truncated file");
+    if (pos > in.size() || static_cast<std::size_t>(nbytes) > in.size() - pos)
+        throw std::runtime_error("truncated file");
     std::uint64_t v = 0;
     for (int i = 0; i < nbytes; ++i) v |= static_cast<std::uint64_t>(in[pos++]) << (8 * i);
     return v;
@@ -167,26 +169,46 @@ Bytes compress(const Bytes& data) {
 }
 
 Bytes decompress(const Bytes& in) {
-    std::size_t pos = 0;
     if (in.size() < 14 || in[0] != 'H' || in[1] != 'U' || in[2] != 'F' || in[3] != '1')
         throw std::runtime_error("not a HUF1 file");
-    pos = 4;
+    std::size_t pos = 4;
     std::uint64_t originalSize = getU(in, pos, 8);
     std::uint64_t distinct = getU(in, pos, 2);
+    if (distinct > 256)
+        throw std::runtime_error("corrupt header (invalid symbol count)");
 
     FreqTable freq{};
+    std::array<bool, 256> seen{};
+    std::uint64_t totalFreq = 0;
     for (std::uint64_t i = 0; i < distinct; ++i) {
         Byte s = static_cast<Byte>(getU(in, pos, 1));
-        freq[s] = getU(in, pos, 4);
+        if (seen[s]) throw std::runtime_error("corrupt header (duplicate symbol)");
+        seen[s] = true;
+        std::uint64_t f = getU(in, pos, 4);
+        if (f == 0) throw std::runtime_error("corrupt header (zero frequency)");
+        freq[s] = f;
+        totalFreq += f;
     }
+    if (totalFreq != originalSize)
+        throw std::runtime_error("corrupt header (size mismatch)");
 
     Bytes out;
     if (originalSize == 0) return out;
+
+    // Every encoded symbol needs at least 1 bit, so payload needs >= ceil(originalSize / 8) bytes.
+    std::uint64_t minPayloadBytes = (originalSize / 8) + (originalSize % 8 != 0 ? 1 : 0);
+    if (static_cast<std::uint64_t>(in.size() - pos) < minPayloadBytes)
+        throw std::runtime_error("corrupt data (too short)");
+    if (originalSize > out.max_size())
+        throw std::runtime_error("output size exceeds memory limit");
+
     HuffmanTree tree(freq);
-    out.reserve(originalSize);
+    const Node* node = tree.root();
+    if (!node) throw std::runtime_error("corrupt header (empty tree)");
+
+    out.reserve(static_cast<std::size_t>(originalSize));
 
     // Decoding: follow bits down the tree; at a leaf emit the symbol and restart.
-    const Node* node = tree.root();
     for (; pos < in.size() && out.size() < originalSize; ++pos) {
         for (int bit = 7; bit >= 0 && out.size() < originalSize; --bit) {
             node = ((in[pos] >> bit) & 1) ? node->right : node->left;
@@ -210,8 +232,12 @@ Bytes decompress(const Bytes& in) {
 std::string printable(int s) {
     if (s == ' ') return "' '";
     if (s == '\n') return "\\n";
+    if (s == '\r') return "\\r";
     if (s == '\t') return "\\t";
-    if (s < 32 || s > 126) return "0x" + std::to_string(s);
+    if (s < 32 || s > 126) {
+        constexpr char hex[] = "0123456789abcdef";
+        return std::string("0x") + hex[(s >> 4) & 0xF] + hex[s & 0xF];
+    }
     return std::string("'") + static_cast<char>(s) + "'";
 }
 
@@ -225,27 +251,29 @@ void report(const Bytes& data) {
     std::stable_sort(syms.begin(), syms.end(), [&](int a, int b) { return freq[a] > freq[b]; });
 
     std::cout << "\nSymbol   Freq   Code\n---------------------\n";
-    double entropy = 0, totalBits = 0;
+    double entropy = 0.0;
+    std::uint64_t totalBits = 0;
     for (int s : syms) {
         std::cout << std::left << std::setw(8) << printable(s) << std::setw(7) << freq[s]
                   << tree.codes()[s] << '\n';
-        double p = freq[s] / n;
+        double p = static_cast<double>(freq[s]) / n;
         entropy -= p * std::log2(p);
-        totalBits += static_cast<double>(freq[s]) * tree.codes()[s].size();
+        totalBits += freq[s] * static_cast<std::uint64_t>(tree.codes()[s].size());
     }
     // A single-symbol input still costs 1 bit per symbol (see build()).
-    double avg = n ? totalBits / n : 0;
+    double avg = n ? static_cast<double>(totalBits) / n : 0.0;
+    std::uint64_t payloadBytes = (totalBits + 7) / 8;
     Bytes packed = compress(data);
 
     std::cout << std::fixed << std::setprecision(3);
     std::cout << "\nOriginal size        : " << data.size() << " bytes (" << data.size() * 8 << " bits)\n"
-              << "Payload (bits only)  : " << totalBits << " bits = " << std::ceil(totalBits / 8) << " bytes\n"
+              << "Payload (bits only)  : " << totalBits << " bits = " << payloadBytes << " bytes\n"
               << "Header               : " << 14 + 5 * syms.size() << " bytes\n"
               << "Total compressed     : " << packed.size() << " bytes\n"
               << "Entropy H            : " << entropy << " bits/symbol\n"
               << "Avg Huffman length   : " << avg << " bits/symbol\n"
-              << "Payload ratio        : " << (n ? totalBits / (n * 8) * 100 : 0) << " % of original\n"
-              << "Total ratio          : " << (n ? packed.size() / n * 100 : 0) << " % of original\n";
+              << "Payload ratio        : " << (n ? static_cast<double>(totalBits) / (n * 8.0) * 100.0 : 0.0) << " % of original\n"
+              << "Total ratio          : " << (n ? static_cast<double>(packed.size()) / n * 100.0 : 0.0) << " % of original\n";
 
     std::cout << "Round-trip check     : " << (decompress(packed) == data ? "OK" : "FAILED") << '\n';
 }
@@ -254,12 +282,28 @@ void report(const Bytes& data) {
 Bytes readFile(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     if (!f) throw std::runtime_error("cannot open " + path);
-    return Bytes(std::istreambuf_iterator<char>(f), {});
+    Bytes data;
+    std::array<char, 65536> buf{};
+    while (f) {
+        f.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+        std::streamsize got = f.gcount();
+        if (got > 0) {
+            data.insert(data.end(),
+                        reinterpret_cast<const Byte*>(buf.data()),
+                        reinterpret_cast<const Byte*>(buf.data()) + got);
+        }
+    }
+    if (f.bad() || (f.fail() && !f.eof())) throw std::runtime_error("error reading " + path);
+    return data;
 }
 void writeFile(const std::string& path, const Bytes& d) {
     std::ofstream f(path, std::ios::binary);
     if (!f) throw std::runtime_error("cannot write " + path);
-    f.write(reinterpret_cast<const char*>(d.data()), static_cast<std::streamsize>(d.size()));
+    if (!d.empty()) {
+        f.write(reinterpret_cast<const char*>(d.data()), static_cast<std::streamsize>(d.size()));
+    }
+    f.flush();
+    if (!f) throw std::runtime_error("error writing " + path);
 }
 
 int main(int argc, char** argv) {
