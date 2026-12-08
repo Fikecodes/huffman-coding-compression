@@ -1,0 +1,3 @@
+Huffman coding is an efficient data compression algorithm.
+Frequently occurring characters receive shorter binary codes.
+Less frequent characters receive longer binary codes.
