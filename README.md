@@ -40,7 +40,7 @@ g++ -std=c++17 -O2 -Wall -Wextra -o huffman huffman.cpp
 ```
 
 On Windows PowerShell use `.\huffman.exe`. Verify a round trip with
-`fc.exe /b input.txt restored.txt` (Windows) or `cmp input.txt restored.txt`
+`fc.exe /b input.txt` (Windows) or `cmp input.txt`
 (Linux/macOS).
 
 ---
@@ -68,10 +68,10 @@ bytes has been produced.
 
 ### Data structures
 
-| Choice                               | Why | Alternatives considered 
-|`std::array<uint64_t,256>`for frequenc| Alphabet is fixed and tiny; O(1) increment, no hashing, cache-friendly  | `unordered_map` (slower; only useful for huge alphabets such as words) |
-| `std::priority_queue` as a **min-heap** | The algorithm only needs "extract smallest" and "insert": O(log k) each, so building the tree is O(k log k) | Sorted array/list (O(k) per insert); two-queue method (O(k) but needs pre-sorted input and is harder to read) |
-| Custom comparator `NodeGreater` | The STL heap is a max-heap by default; reversing the comparison gives a min-heap | `std::greater` on a wrapper type |
+| Choice                               |      Why                                                | Alternatives considered 
+|`std::array<uint64_t,256>`for frequenc| Alphabet is fixedandtiny; O(1)increment,  no hashing, cache-friendly  |                                                          `unordered_map` (slower; only useful for huge alphabets such as words) |
+| `std::priority_queue`as a**min-heap**| The algorithm only needs "extract smallest" and "insert": O(log k) each, so building the tree is O(k log k) |         Sorted array/list (O(k) per insert); two-queue method (O(k) but needs pre-sorted input and is harder to read) |
+| Custom comparator `NodeGreater`      | The STL heap is a max-heap by default; reversing the comparison gives a min-heap                                          | `std::greater` on a wrapper type |
 | Tie-break on creation order (`order` field) | Equal frequencies could otherwise yield different trees; if encoder and decoder disagree, decoding produces garbage | Storing the tree itself in the file (larger) |
 | `std::deque<Node>` arena | `push_back` never invalidates references, so the raw `Node*` in the heap stay valid; automatic cleanup | `unique_ptr` per node (cannot move out of `priority_queue::top()`); `vector<Node>` (reallocation invalidates pointers) |
 | Code table as `std::array<std::string,256>` | Simple and readable for learning; direct lookup by byte value | Integer code + length (faster, less readable) |
@@ -81,13 +81,13 @@ bytes has been produced.
 
 Let n = input bytes, k = distinct byte values (k <= 256).
 
-| Phase             | Time                           | Extra space  
+| Phase             | Time                             | Extra space  
 
-| Count frequencies | O(n)                           | O(1) (256 counters) 
-| Build tree        | O(k log k)                     | O(k) 
-| Assign codes      | O(k)                           | O(k) 
-| Encode            | O(n + output bits)             | O(output) 
-| Decode            | O(output bits), one bit per st | O(output) 
+| Count frequencies | O(n)                             | O(1) (256 counters) 
+| Build tree        | O(k log k)                       | O(k) 
+| Assign codes      | O(k)                             | O(k) 
+| Encode            | O(n + output bits)               | O(output) 
+| Decode            | O(output bits), one bit per steps| O(output) 
 
 Since k is bounded by 256, the tree phases are effectively constant; total
 running time is dominated by the O(n) passes over the data.
@@ -121,9 +121,9 @@ length.
 
 ### Demo results
 
-| Input                  |Symb|H(bits)|L(bits)|Payload     | Header| Total 
-|huffman tree`(36 bytes) |16  |3.714  |3.750  |135bits=17bytes(46.9 %) | 94 bytes| 111 bytes|
-|hellohuffman`(13 bytes) | 10 | 3.239 | 3.308 |43bits=6bytes(41.3%)|64byt| 70 bytes|
+| Input                  |Symb|H(bits)|L(bits)|Payload                 | Header  | Total 
+|huffman tree`(36 bytes) |16  |3.714  |3.750  |135bits=17bytes(46.9 %) | 94 bytes| 111 bytes
+|hellohuffman`(13 bytes) | 10 | 3.239 | 3.308 |43bits=6bytes(41.3%)    | 64bytes | 70 bytes 
 
 In both cases L lies between H and H + 1, as the theory guarantees.
 
