@@ -33,6 +33,7 @@ What this project implements, in the order it was built:
 8. **Edge-case handling**: empty input, a single distinct symbol (given a 1-bit code instead of a 0-bit code), truncated or corrupt files.
 9. **Efficiency report**: Shannon entropy, average code length, payload ratio, total ratio, and an automatic round-trip check on every demo run.
 10. **Command-line interface**: `demo`, `tree`, `info`, `bench`, `compress`, `decompress`, and `--help`.
+11. **Interactive Web Visualizer** (`visualizer/`): browser-based step-by-step min-heap animator, SVG Huffman tree explorer, bitstream & `HUF1` binary inspector, and compression efficiency charts.
 
 ---
 
@@ -60,6 +61,27 @@ make test
 
 On Windows PowerShell use `.\huffman.exe`. Verify a round trip with
 `fc.exe /b input.txt back.txt` (Windows) or `cmp input.txt back.txt`.
+
+### Interactive Web Visualizer (`visualizer/`)
+
+Open `visualizer/index.html` directly in any modern browser (no build step or external dependencies required), or serve it locally:
+
+```bash
+python -m http.server 8000
+# then open http://localhost:8000/visualizer/
+```
+
+Features:
+- Step-by-step animation of the min-heap (`priority_queue`) merging the two lowest-frequency nodes.
+- Interactive SVG Huffman tree (`0` = left, `1` = right) with root-to-leaf path highlighting and zoom controls.
+- Live efficiency chart comparing original size, Shannon entropy lower bound, payload size, and `HUF1` archive size.
+- Bitstream token breakdown and `HUF1` binary export/import compatible with `huffman.cpp`.
+
+To run the visualizer engine & `HUF1` compatibility checks (requires Node.js):
+
+```bash
+node visualizer/verify-engine.js
+```
 
 ---
 
@@ -197,6 +219,11 @@ truncated data, invalid tree path).
 - `tests/test_huffman.cpp` — automated unit tests for round-trips and corrupt-header rejection
 - `Makefile` — build and test automation (`make`, `make test`, `make clean`)
 - `.github/workflows/ci.yml` — GitHub Actions CI workflow (`g++` and `clang++`)
+- `visualizer/index.html` — interactive browser visualizer interface
+- `visualizer/styles.css` — visualizer layout and styling
+- `visualizer/huffman-engine.js` — Huffman tree, step trace, and `HUF1` codec
+- `visualizer/app.js` — interactive UI controller, SVG tree, and min-heap animator
+- `visualizer/verify-engine.js` — Node.js verification tests for `HUF1` compatibility and DOM IDs
 - `README.md` — project documentation
 - `input.txt` — sample text input for compression tests
 - `.gitignore` — ignores compiled binaries and `.huf` test outputs
