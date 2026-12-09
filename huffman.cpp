@@ -52,6 +52,10 @@ void report(const Bytes& data) {
     double avg = n ? static_cast<double>(totalBits) / n : 0.0;
     std::uint64_t payloadBytes = (totalBits + 7) / 8;
     Bytes packed = compress(data);
+    double payloadRatio = n ? static_cast<double>(totalBits) / (n * 8.0) * 100.0 : 0.0;
+    double totalRatio = n ? static_cast<double>(packed.size()) / n * 100.0 : 0.0;
+    double payloadSaved = n ? 100.0 - payloadRatio : 0.0;
+    double totalSaved = n ? 100.0 - totalRatio : 0.0;
 
     std::cout << std::fixed << std::setprecision(3);
     std::cout << "\nOriginal size        : " << data.size() << " bytes (" << data.size() * 8 << " bits)\n"
@@ -60,8 +64,10 @@ void report(const Bytes& data) {
               << "Total compressed     : " << packed.size() << " bytes\n"
               << "Entropy H            : " << entropy << " bits/symbol\n"
               << "Avg Huffman length   : " << avg << " bits/symbol\n"
-              << "Payload ratio        : " << (n ? static_cast<double>(totalBits) / (n * 8.0) * 100.0 : 0.0) << " % of original\n"
-              << "Total ratio          : " << (n ? static_cast<double>(packed.size()) / n * 100.0 : 0.0) << " % of original\n";
+              << "Payload ratio        : " << payloadRatio << " % of original\n"
+              << "Payload space saved  : " << payloadSaved << " %\n"
+              << "Total ratio          : " << totalRatio << " % of original\n"
+              << "Total space saved    : " << totalSaved << " %\n";
 
     std::cout << "Round-trip check     : " << (decompress(packed) == data ? "OK" : "FAILED") << '\n';
 }
