@@ -19,6 +19,8 @@ result is to the theoretical optimum.
 | 6   | Gude berhanu    | NSR/436/16    |
 | 7   | Tekeba Tefera   | NSR/942/16    |
 
+All merge and the final result of the project by Fikadu Indrias!
+
 ##  Contributions
 
 What this project implements, in the order it was built:
