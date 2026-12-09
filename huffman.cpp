@@ -90,21 +90,37 @@ void writeFile(const std::string& path, const Bytes& d) {
     if (!f) throw std::runtime_error("error writing " + path);
 }
 
+void printUsage(std::ostream& os) {
+    os << "usage:\n"
+       << "  huffman [demo [text]]         run demo and entropy/ratio report\n"
+       << "  huffman compress   in out     compress a file to HUF1 format\n"
+       << "  huffman decompress in out     decompress a HUF1 file\n"
+       << "  huffman -h | --help           show this help message\n";
+}
+
 int main(int argc, char** argv) {
     try {
         std::string mode = argc > 1 ? argv[1] : "demo";
-        if (mode == "demo") {
+        if (mode == "-h" || mode == "--help" || mode == "help") {
+            printUsage(std::cout);
+            return 0;
+        }
+        if (mode == "demo" && argc <= 3) {
             std::string text = argc > 2 ? argv[2] : "this is an example of a huffman tree";
             report(Bytes(text.begin(), text.end()));
         } else if (mode == "compress" && argc == 4) {
             Bytes in = readFile(argv[2]), out = compress(in);
             writeFile(argv[3], out);
-            std::cout << in.size() << " -> " << out.size() << " bytes\n";
+            double ratio = in.empty() ? 0.0
+                : (static_cast<double>(out.size()) / static_cast<double>(in.size())) * 100.0;
+            std::cout << in.size() << " -> " << out.size() << " bytes ("
+                      << std::fixed << std::setprecision(1) << ratio << "%)\n";
         } else if (mode == "decompress" && argc == 4) {
-            writeFile(argv[3], decompress(readFile(argv[2])));
-            std::cout << "done\n";
+            Bytes out = decompress(readFile(argv[2]));
+            writeFile(argv[3], out);
+            std::cout << "done (" << out.size() << " bytes)\n";
         } else {
-            std::cerr << "usage: huffman [demo [text] | compress in out | decompress in out]\n";
+            printUsage(std::cerr);
             return 1;
         }
     } catch (const std::exception& e) {
