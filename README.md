@@ -4,7 +4,7 @@ A from-scratch implementation of Huffman coding in C++ (`huffman.cpp`). It
 compresses and decompresses any file (text or binary) and reports how close the
 result is to the theoretical optimum.
 
-> **Author / course / date:** _fill in_
+> **Ms Yitaysh Lema / DAA / date:** 10/12/2026
 
 ---
 ### GROUP MEMBERS
