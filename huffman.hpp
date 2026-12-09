@@ -9,41 +9,28 @@
 #include <queue>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 using Byte = unsigned char;
 using Bytes = std::vector<Byte>;
 using FreqTable = std::array<std::uint64_t, 256>;
 
-// ---------------------------------------------------------------------------
-// STEP 1: Count how often each byte value occurs.
-// A plain array of 256 counters is O(n) and faster than a hash map,
-// because the "alphabet" (all byte values) is tiny and fixed.
-// ---------------------------------------------------------------------------
 inline FreqTable countFrequencies(const Bytes& data) {
-    FreqTable freq{};  // zero-initialised
+    FreqTable freq{};
     for (Byte b : data) ++freq[b];
     return freq;
 }
 
-// ---------------------------------------------------------------------------
-// STEP 2: The tree node.
-// Leaves hold a symbol; internal nodes only hold the combined frequency.
-// `order` is a tie-breaker so that the compressor and the decompressor
-// always build the *exact same* tree from the same frequencies.
-// ---------------------------------------------------------------------------
 struct Node {
     std::uint64_t freq;
-    int symbol;  // 0..255 for leaves, -1 for internal nodes
-    int order;   // creation order, used only to break ties
+    int symbol;
+    int order;
     Node* left = nullptr;
     Node* right = nullptr;
     bool isLeaf() const { return left == nullptr && right == nullptr; }
 };
 
-// std::priority_queue is a MAX-heap by default. We want the SMALLEST
-// frequency on top, so our comparator says "a is lower priority than b
-// when a has the larger frequency".
 struct NodeGreater {
     bool operator()(const Node* a, const Node* b) const {
         if (a->freq != b->freq) return a->freq > b->freq;
@@ -51,22 +38,16 @@ struct NodeGreater {
     }
 };
 
-// ---------------------------------------------------------------------------
-// STEP 3: Build the tree with a min-heap, then read the codes off it.
-// ---------------------------------------------------------------------------
 class HuffmanTree {
 public:
     explicit HuffmanTree(const FreqTable& freq) { build(freq); }
-    HuffmanTree(const HuffmanTree&) = delete;  // nodes point into arena_
+    HuffmanTree(const HuffmanTree&) = delete;
     HuffmanTree& operator=(const HuffmanTree&) = delete;
 
     const Node* root() const { return root_; }
     const std::array<std::string, 256>& codes() const { return codes_; }
 
 private:
-    // std::deque never moves existing elements when we push_back, so the
-    // raw Node* pointers stay valid, and the arena frees everything for us
-    // (no manual new/delete, no leaks).
     std::deque<Node> arena_;
     Node* root_ = nullptr;
     std::array<std::string, 256> codes_;
@@ -83,17 +64,15 @@ private:
         for (int s = 0; s < 256; ++s)
             if (freq[s] > 0) pq.push(makeNode(freq[s], s, order++, nullptr, nullptr));
 
-        if (pq.empty()) return;  // empty input -> empty tree
+        if (pq.empty()) return;
 
         if (pq.size() == 1) {
-            // Only one distinct symbol: a lone leaf would get an EMPTY code
-            // (0 bits). Give it a parent so its code is "0" (1 bit).
             Node* only = pq.top();
             root_ = makeNode(only->freq, -1, order++, only, nullptr);
         } else {
-            while (pq.size() > 1) {  // the greedy step
-                Node* a = pq.top(); pq.pop();  // least frequent
-                Node* b = pq.top(); pq.pop();  // second least frequent
+            while (pq.size() > 1) {
+                Node* a = pq.top(); pq.pop();
+                Node* b = pq.top(); pq.pop();
                 pq.push(makeNode(a->freq + b->freq, -1, order++, a, b));
             }
             root_ = pq.top();
@@ -102,7 +81,6 @@ private:
         assignCodes(root_, path);
     }
 
-    // Depth-first walk: left edge = '0', right edge = '1'.
     void assignCodes(const Node* n, std::string& path) {
         if (n->isLeaf()) { codes_[n->symbol] = path; return; }
         if (n->left)  { path.push_back('0'); assignCodes(n->left, path);  path.pop_back(); }
@@ -110,14 +88,6 @@ private:
     }
 };
 
-// ---------------------------------------------------------------------------
-// STEP 4: File format (`HUF1`).
-//   [4 bytes "HUF1"] [8 bytes original size] [2 bytes #symbols]
-//   [#symbols x (1 byte symbol + 4 bytes frequency)]
-//   [packed bits, MSB first, last byte zero-padded]
-// We store the frequency table (not the tree); the decoder rebuilds the
-// identical tree from it thanks to the deterministic tie-breaking above.
-// ---------------------------------------------------------------------------
 inline void putU(Bytes& out, std::uint64_t v, int nbytes) {
     for (int i = 0; i < nbytes; ++i) out.push_back(static_cast<Byte>(v >> (8 * i)));
 }
@@ -184,7 +154,6 @@ inline Bytes compress(const Bytes& data) {
         putU(out, freq[s], 4);
     }
 
-    // Bit packing: collect bits in `cur`, flush every 8.
     Byte cur = 0;
     int nbits = 0;
     for (Byte b : data) {
@@ -193,7 +162,7 @@ inline Bytes compress(const Bytes& data) {
             if (++nbits == 8) { out.push_back(cur); cur = 0; nbits = 0; }
         }
     }
-    if (nbits) out.push_back(static_cast<Byte>(cur << (8 - nbits)));  // pad with zeros
+    if (nbits) out.push_back(static_cast<Byte>(cur << (8 - nbits)));
     return out;
 }
 
@@ -204,7 +173,6 @@ inline Bytes decompress(const Bytes& in) {
     Bytes out;
     if (info.originalSize == 0) return out;
 
-    // Every encoded symbol needs at least 1 bit, so payload needs >= ceil(originalSize / 8) bytes.
     std::uint64_t minPayloadBytes = (info.originalSize / 8) + (info.originalSize % 8 != 0 ? 1 : 0);
     if (static_cast<std::uint64_t>(in.size() - pos) < minPayloadBytes)
         throw std::runtime_error("corrupt data (too short)");
@@ -217,7 +185,6 @@ inline Bytes decompress(const Bytes& in) {
 
     out.reserve(static_cast<std::size_t>(info.originalSize));
 
-    // Decoding: follow bits down the tree; at a leaf emit the symbol and restart.
     for (; pos < in.size() && out.size() < info.originalSize; ++pos) {
         for (int bit = 7; bit >= 0 && out.size() < info.originalSize; --bit) {
             node = ((in[pos] >> bit) & 1) ? node->right : node->left;
@@ -243,5 +210,69 @@ inline std::string printable(int s) {
     }
     return std::string("'") + static_cast<char>(s) + "'";
 }
+
+namespace part5 {
+
+inline void generateCodes(
+    const Node* root,
+    const std::string& code,
+    std::unordered_map<char, std::string>& codes
+) {
+    if (root == nullptr)
+        return;
+
+    if (root->isLeaf()) {
+        codes[static_cast<char>(root->symbol)] = code.empty() ? "0" : code;
+        return;
+    }
+
+    generateCodes(root->left, code + "0", codes);
+    generateCodes(root->right, code + "1", codes);
+}
+
+inline std::string encodeText(
+    const std::string& text,
+    const std::unordered_map<char, std::string>& codes
+) {
+    std::string encoded = "";
+
+    for (char ch : text) {
+        auto it = codes.find(ch);
+        if (it != codes.end()) {
+            encoded += it->second;
+        }
+    }
+
+    return encoded;
+}
+
+inline std::string decodeText(const Node* root, const std::string& encoded) {
+    if (root == nullptr || encoded.empty())
+        return "";
+
+    std::string decoded = "";
+    const Node* current = root;
+
+    for (char bit : encoded) {
+        if (bit == '0')
+            current = current->left;
+        else if (bit == '1')
+            current = current->right;
+        else
+            continue;
+
+        if (current == nullptr)
+            return "";
+
+        if (current->isLeaf()) {
+            decoded += static_cast<char>(current->symbol);
+            current = root;
+        }
+    }
+
+    return decoded;
+}
+
+}  // namespace part5
 
 #endif  // HUFFMAN_HPP
