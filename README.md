@@ -7,9 +7,10 @@ result is to the theoretical optimum.
 > **Author / course / date:** _fill in_
 
 ---
-# GROUP MEMBERS          ID
-1.Fikadu Indrias    NSR/1295/16
-2.Zakariya nasibu   NSR/1078/16
+### GROUP MEMBERS     |     ID |
+|-------------------|----------
+1.Fikadu Indrias    | NSR/1295/16
+2.Zakariya nasibu   | NSR/1078/16
 
 ## 1. Contributions
 
