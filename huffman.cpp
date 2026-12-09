@@ -3,6 +3,7 @@
 // Build:  g++ -std=c++17 -O2 -Wall -Wextra -o huffman huffman.cpp
 // Use:    ./huffman                       -> demo on a built-in sentence
 //         ./huffman demo "any text"       -> demo on your own text
+//         ./huffman tree "any text"       -> print ASCII Huffman tree
 //         ./huffman compress   in.txt out.huf
 //         ./huffman decompress out.huf back.txt
 
@@ -62,6 +63,44 @@ void report(const Bytes& data) {
     std::cout << "Round-trip check     : " << (decompress(packed) == data ? "OK" : "FAILED") << '\n';
 }
 
+void printTreeNode(const Node* node, const std::string& prefix, bool isLast, const std::string& edge) {
+    if (!node) return;
+    std::cout << prefix << (isLast ? "`-- " : "|-- ") << edge;
+    if (node->isLeaf()) {
+        std::cout << printable(node->symbol) << " (freq=" << node->freq << ")\n";
+        return;
+    }
+    std::cout << "* (freq=" << node->freq << ")\n";
+    std::string nextPrefix = prefix + (isLast ? "    " : "|   ");
+    if (node->left && node->right) {
+        printTreeNode(node->left, nextPrefix, false, "[0] ");
+        printTreeNode(node->right, nextPrefix, true, "[1] ");
+    } else if (node->left) {
+        printTreeNode(node->left, nextPrefix, true, "[0] ");
+    } else if (node->right) {
+        printTreeNode(node->right, nextPrefix, true, "[1] ");
+    }
+}
+
+void printTree(const Bytes& data) {
+    FreqTable freq = countFrequencies(data);
+    HuffmanTree tree(freq);
+    const Node* root = tree.root();
+    if (!root) {
+        std::cout << "(empty tree)\n";
+        return;
+    }
+    std::cout << "root (freq=" << root->freq << ")\n";
+    if (root->left && root->right) {
+        printTreeNode(root->left, "", false, "[0] ");
+        printTreeNode(root->right, "", true, "[1] ");
+    } else if (root->left) {
+        printTreeNode(root->left, "", true, "[0] ");
+    } else if (root->right) {
+        printTreeNode(root->right, "", true, "[1] ");
+    }
+}
+
 // ---------------------------------------------------------------------------
 Bytes readFile(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
@@ -93,6 +132,7 @@ void writeFile(const std::string& path, const Bytes& d) {
 void printUsage(std::ostream& os) {
     os << "usage:\n"
        << "  huffman [demo [text]]         run demo and entropy/ratio report\n"
+       << "  huffman tree [text]           print ASCII Huffman tree\n"
        << "  huffman compress   in out     compress a file to HUF1 format\n"
        << "  huffman decompress in out     decompress a HUF1 file\n"
        << "  huffman -h | --help           show this help message\n";
@@ -108,6 +148,9 @@ int main(int argc, char** argv) {
         if (mode == "demo" && argc <= 3) {
             std::string text = argc > 2 ? argv[2] : "this is an example of a huffman tree";
             report(Bytes(text.begin(), text.end()));
+        } else if (mode == "tree" && argc <= 3) {
+            std::string text = argc > 2 ? argv[2] : "this is an example of a huffman tree";
+            printTree(Bytes(text.begin(), text.end()));
         } else if (mode == "compress" && argc == 4) {
             Bytes in = readFile(argv[2]), out = compress(in);
             writeFile(argv[3], out);
