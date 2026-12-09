@@ -120,18 +120,27 @@ bytes has been produced.
 
 ### Complexity
 
-Let n = input bytes, k = distinct byte values (k <= 256).
+Let n be the number of input bytes, k the number of distinct byte values
+(k <= 256), and L the encoded payload length in bits.
 
-| Phase | Time | Extra space |
+| Operation | Time | Extra space |
 | --- | --- | --- |
+| Read input | O(n) | O(n) to hold the input |
 | Count frequencies | O(n) | O(1) (256 counters) |
-| Build tree | O(k log k) | O(k) |
-| Assign codes | O(k) | O(k) |
-| Encode | O(n + output bits) | O(output) |
-| Decode | O(output bits), one bit per step | O(output) |
+| Create leaf nodes | O(k) | O(k) |
+| Insert nodes into the priority queue | O(k log k) | O(k) |
+| Construct Huffman tree | O(k log k) | O(k) |
+| Generate codes | O(k + S) | O(k + S) |
+| Encode | O(n + L) | O(L) bits for the payload |
+| Decode | O(L) | O(n) for the restored output |
 
-Since k is bounded by 256, the tree phases are effectively constant; total
-running time is dominated by the O(n) passes over the data.
+Here S is the sum of generated code lengths; storing/copying those string codes
+costs O(S), which is at most O(k^2) if k is treated as variable. With byte
+symbols, k <= 256, so this code-table cost is bounded. The overall time is
+O(n + k log k + L + S). Each byte code has at most 255 bits, so L = O(n);
+with the byte alphabet bounded by 256, runtime is dominated by passes over the
+input. Frequencies and tree nodes use O(k) space, the code table uses O(S),
+and input/output/payload buffers use space proportional to their sizes.
 
 ---
 
@@ -159,6 +168,26 @@ Shannon entropy `H = -sum p_i * log2(p_i)` is the minimum average number of
 bits per symbol for coding each byte independently. Huffman coding is optimal
 among prefix codes and guarantees `H <= L < H + 1`, where L is the average code
 length.
+
+### Compression ratio and space saving (Part 6 — Gude Birhanu)
+
+The CLI reports both the payload-only result and the actual file result,
+including the HUF1 header:
+
+```text
+Compression ratio = compressed size / original size
+Space saving (%)  = (original size - compressed size) / original size * 100
+```
+
+For payload-only calculations, compare encoded payload bits with the original
+8-bit bytes. For actual compression, compare total compressed file bytes with
+original bytes; header overhead can make space saving negative for small or
+incompressible inputs.
+
+Example: `AAAAABBC` has 8 characters (64 original bits). Its Huffman code
+length is `5*1 + 2*2 + 1*2 = 11` bits, so payload ratio is `11/64 = 17.19%`
+and payload space saving is `(64-11)/64 * 100 = 82.81%`. This excludes the
+header, which must be included when measuring the actual compressed file size.
 
 ### Demo results
 
