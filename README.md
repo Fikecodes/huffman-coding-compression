@@ -14,7 +14,7 @@ result is to the theoretical optimum.
 | 1   | Fikadu Indrias  | NSR/1295/16   |
 | 2   | Zakariya Nasibu | NSR/1078/16   |
 
-## 1. Contributions
+##  Contributions
 
 What this project implements, in the order it was built:
 
@@ -31,7 +31,7 @@ What this project implements, in the order it was built:
 
 ---
 
-## 2. Build and run
+##  Build and run
 
 Requires any C++17 compiler (g++, clang++, MinGW).
 
@@ -51,7 +51,7 @@ On Windows PowerShell use `.\huffman.exe`. Verify a round trip with
 
 ---
 
-## 3. How the algorithm works
+##  How the algorithm works
 
 1. Count how often each byte value occurs.
 2. Make one leaf node per used byte value and put all leaves in a min-heap keyed by frequency.
@@ -70,7 +70,7 @@ bytes has been produced.
 
 ---
 
-## 4. Design decisions
+##  Design decisions
 
 ### Data structures
 
@@ -101,7 +101,7 @@ running time is dominated by the O(n) passes over the data.
 
 ---
 
-## 5. Compressed file format (`HUF1`)
+##  Compressed file format (`HUF1`)
 
 ```
 offset  size  field
@@ -117,7 +117,7 @@ Header size = 14 + 5k bytes. Frequencies are limited to 32 bits (inputs of
 
 ---
 
-## 6. Compression efficiency
+##  Compression efficiency
 
 ### Theory
 
@@ -151,7 +151,7 @@ In both cases L lies between H and H + 1, as the theory guarantees.
 
 ---
 
-## 7. Testing
+##  Testing
 
 Every `demo` run performs an automatic round-trip check (`compress` then
 `decompress`, compared with the original). Also verified:
@@ -166,7 +166,7 @@ truncated data, invalid tree path).
 
 ---
 
-## 8. Known limitations
+##  Known limitations
 
 * The whole file is read into memory (no streaming).
 * The header stores a full frequency table (5 bytes per symbol), which is costly for small files.
@@ -178,7 +178,7 @@ truncated data, invalid tree path).
 
 ---
 
-## 9. Files
+##  Files
 
 - `huffman.cpp` — the complete C++17 program
 - `README.md` — project documentation
@@ -187,7 +187,7 @@ truncated data, invalid tree path).
 
 - ---
 
-## 10. Conclusion
+##  Conclusion
 
 This project implements Huffman coding from scratch in C++17, with a min-heap tree, a custom `HUF1` file format, edge-case handling, and an automatic round-trip check.
 
