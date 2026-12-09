@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Huffman Coding Visualizer &amp; HUF1 Inspector</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-content">
+      <div>
+        <h1>Huffman Coding Interactive Visualizer</h1>
+        <p class="subtitle">
+          Step-by-step Min-Heap (<code>std::priority_queue</code>), Huffman Tree, Bitstream &amp; <code>HUF1</code> Compression Efficiency Explorer
+        </p>
+      </div>
+      <div class="header-badges">
+        <span class="badge badge-accent">Compatible with huffman.cpp (HUF1)</span>
+        <span id="roundTripBadge" class="badge badge-ok">Round-Trip: OK</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Input & Controls -->
+    <section class="card input-card">
+      <div class="card-header">
+        <h2>1. Input Data &amp; Presets</h2>
+        <div class="file-actions">
+          <label class="btn btn-secondary file-btn">
+            Load Text / Any File
+            <input type="file" id="loadRawFile" hidden />
+          </label>
+          <label class="btn btn-secondary file-btn">
+            Inspect .huf (HUF1)
+            <input type="file" id="loadHufFile" accept=".huf" hidden />
+          </label>
+          <button id="downloadHufBtn" class="btn btn-primary" type="button">Download .huf</button>
+        </div>
+      </div>
+
+      <div class="preset-bar">
+        <span class="preset-label">Presets:</span>
+        <button class="chip" data-preset="demo" type="button">Default Demo (36 B)</button>
+        <button class="chip" data-preset="prose" type="button">Skewed English Text</button>
+        <button class="chip" data-preset="repetitive" type="button">Highly Repetitive</button>
+        <button class="chip" data-preset="single" type="button">Edge Case: Single Symbol</button>
+        <button class="chip" data-preset="uniform" type="button">High Entropy (Uniform)</button>
+        <button class="chip" data-preset="empty" type="button">Edge Case: Empty</button>
+      </div>
+
+      <textarea
+        id="inputText"
+        rows="4"
+        placeholder="Type or paste any text here to build its Huffman tree and inspect compression..."
+      ></textarea>
+      <div id="statusNotice" class="status-notice" aria-live="polite"></div>
+    </section>
+
+    <!-- Efficiency Metrics -->
+    <section class="metrics-grid" aria-label="Compression Efficiency Metrics">
+      <article class="metric-card">
+        <div class="metric-label">Original Size</div>
+        <div class="metric-value" id="metricOriginal">0 B</div>
+        <div class="metric-sub" id="metricOriginalSub">0 bits (0 distinct symbols)</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">Huffman Payload</div>
+        <div class="metric-value" id="metricPayload">0 B</div>
+        <div class="metric-sub" id="metricPayloadSub">0 bits (0.0% of original)</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">Total HUF1 Archive</div>
+        <div class="metric-value" id="metricTotal">0 B</div>
+        <div class="metric-sub" id="metricTotalSub">Header: 14 B + Payload: 0 B</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">Entropy vs. Avg Length</div>
+        <div class="metric-value" id="metricEntropy">0.000 / 0.000</div>
+        <div class="metric-sub" id="metricEntropySub">H &le; L &lt; H + 1 (bits/symbol)</div>
+      </article>
+    </section>
+
+    <!-- Visual Size & Entropy Comparison -->
+    <section class="card">
+      <div class="card-header">
+        <h2>2. Compression Efficiency &amp; Header Overhead Chart</h2>
+        <span class="muted-note" id="efficiencySummary"></span>
+      </div>
+      <div class="bars-wrapper" id="efficiencyBars"></div>
+    </section>
+
+    <!-- Priority Queue Animator + SVG Tree -->
+    <section class="split-grid">
+      <section class="card">
+        <div class="card-header">
+          <h2>3. Min-Heap (Priority Queue) Step-by-Step</h2>
+          <span class="step-counter" id="stepCounter">Step 0 / 0</span>
+        </div>
+
+        <div class="anim-controls">
+          <button id="stepResetBtn" class="btn btn-sm" type="button" title="Reset to initial leaves">|&lt; Reset</button>
+          <button id="stepPrevBtn" class="btn btn-sm" type="button">&lt; Prev</button>
+          <button id="stepPlayBtn" class="btn btn-sm btn-primary" type="button">Play</button>
+          <button id="stepNextBtn" class="btn btn-sm" type="button">Next &gt;</button>
+          <button id="stepEndBtn" class="btn btn-sm" type="button">Finish &gt;|</button>
+          <label class="speed-label">
+            Speed
+            <select id="animSpeed">
+              <option value="1100">Slow</option>
+              <option value="650" selected>Normal</option>
+              <option value="250">Fast</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="step-explanation" id="stepDescription"></div>
+
+        <div class="pq-section">
+          <div class="pq-header">
+            <span>Min-Heap Contents (ordered lowest frequency &rarr; highest)</span>
+            <span class="muted-note">Tie-breaker: creation order</span>
+          </div>
+          <div class="pq-list" id="pqList"></div>
+        </div>
+      </section>
+
+      <section class="card tree-card">
+        <div class="card-header">
+          <h2>4. Interactive Huffman Tree</h2>
+          <div class="zoom-controls">
+            <button id="zoomOutBtn" class="btn btn-sm" type="button">-</button>
+            <button id="zoomResetBtn" class="btn btn-sm" type="button">100%</button>
+            <button id="zoomInBtn" class="btn btn-sm" type="button">+</button>
+          </div>
+        </div>
+        <p class="muted-note tree-hint">
+          Left branch = <code>0</code>, Right branch = <code>1</code>. Hover a table row or click a leaf node to highlight its root-to-leaf path.
+        </p>
+        <div class="tree-viewport" id="treeViewport">
+          <svg id="treeSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+        <div class="selected-path" id="selectedPathInfo">No symbol highlighted.</div>
+      </section>
+    </section>
+
+    <!-- Code Table & Bitstream / HUF1 Inspector -->
+    <section class="split-grid">
+      <section class="card">
+        <div class="card-header">
+          <h2>5. Frequency &amp; Prefix-Free Code Table</h2>
+          <span class="muted-note" id="symbolCountBadge">0 symbols</span>
+        </div>
+        <div class="table-scroll">
+          <table class="code-table">
+            <thead>
+              <tr>
+                <th>Symbol</th>
+                <th>Hex</th>
+                <th>Freq</th>
+                <th>Prob</th>
+                <th>Huffman Code</th>
+                <th>Bits</th>
+              </tr>
+            </thead>
+            <tbody id="codeTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>6. Encoded Bitstream &amp; HUF1 Format</h2>
+          <span class="muted-note" id="paddingBadge">Padding: 0 bits</span>
+        </div>
+
+        <div class="huf-format-bar" id="hufFormatBar"></div>
+
+        <h3 class="sub-heading">Symbol-to-Bit Mapping (first 200 bytes)</h3>
+        <div class="bitstream-tokens" id="bitstreamTokens"></div>
+
+        <h3 class="sub-heading">HUF1 Binary Hex Preview (first 96 bytes)</h3>
+        <pre class="hex-preview" id="hexPreview"></pre>
+
+        <h3 class="sub-heading">Live Decompressed Output Verification</h3>
+        <pre class="decoded-preview" id="decodedPreview"></pre>
+      </section>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <span>DAA Project &mdash; Huffman Coding for Data Compression (C++17 &amp; Interactive Web Visualizer)</span>
+  </footer>
+
+  <script src="huffman-engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
