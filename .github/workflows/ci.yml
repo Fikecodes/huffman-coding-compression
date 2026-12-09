@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and run tests (g++)
+        run: make test CXX=g++ CXXFLAGS="-std=c++17 -O2 -Wall -Wextra -Werror"
+
+      - name: Clean and verify with clang++
+        run: |
+          make clean
+          if command -v clang++ >/dev/null 2>&1; then
+            make test CXX=clang++ CXXFLAGS="-std=c++17 -O2 -Wall -Wextra -Werror"
+          fi
