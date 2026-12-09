@@ -4,6 +4,7 @@
 // Use:    ./huffman                       -> demo on a built-in sentence
 //         ./huffman demo "any text"       -> demo on your own text
 //         ./huffman tree "any text"       -> print ASCII Huffman tree
+//         ./huffman info out.huf          -> inspect HUF1 file header
 //         ./huffman compress   in.txt out.huf
 //         ./huffman decompress out.huf back.txt
 
@@ -101,6 +102,37 @@ void printTree(const Bytes& data) {
     }
 }
 
+void printInfo(const Bytes& in) {
+    std::size_t payloadPos = 0;
+    HeaderInfo info = parseHeader(in, payloadPos);
+    std::size_t payloadBytes = in.size() - payloadPos;
+    double ratio = info.originalSize
+        ? (static_cast<double>(in.size()) / static_cast<double>(info.originalSize)) * 100.0
+        : 0.0;
+
+    std::cout << "Format           : HUF1\n"
+              << "Original size    : " << info.originalSize << " bytes\n"
+              << "Distinct symbols : " << info.distinct << '\n'
+              << "Header size      : " << info.headerBytes << " bytes\n"
+              << "Payload size     : " << payloadBytes << " bytes\n"
+              << "Total file size  : " << in.size() << " bytes\n"
+              << "Total ratio      : " << std::fixed << std::setprecision(2) << ratio << " %\n";
+
+    std::vector<int> syms;
+    for (int s = 0; s < 256; ++s) {
+        if (info.freq[s]) syms.push_back(s);
+    }
+    std::stable_sort(syms.begin(), syms.end(), [&](int a, int b) {
+        return info.freq[a] > info.freq[b];
+    });
+    if (!syms.empty()) {
+        std::cout << "\nSymbol   Freq\n--------------\n";
+        for (int s : syms) {
+            std::cout << std::left << std::setw(8) << printable(s) << info.freq[s] << '\n';
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 Bytes readFile(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
@@ -133,6 +165,7 @@ void printUsage(std::ostream& os) {
     os << "usage:\n"
        << "  huffman [demo [text]]         run demo and entropy/ratio report\n"
        << "  huffman tree [text]           print ASCII Huffman tree\n"
+       << "  huffman info file.huf         inspect a HUF1 file header\n"
        << "  huffman compress   in out     compress a file to HUF1 format\n"
        << "  huffman decompress in out     decompress a HUF1 file\n"
        << "  huffman -h | --help           show this help message\n";
@@ -151,6 +184,8 @@ int main(int argc, char** argv) {
         } else if (mode == "tree" && argc <= 3) {
             std::string text = argc > 2 ? argv[2] : "this is an example of a huffman tree";
             printTree(Bytes(text.begin(), text.end()));
+        } else if (mode == "info" && argc == 3) {
+            printInfo(readFile(argv[2]));
         } else if (mode == "compress" && argc == 4) {
             Bytes in = readFile(argv[2]), out = compress(in);
             writeFile(argv[3], out);
