@@ -18,6 +18,7 @@ result is to the theoretical optimum.
 | 5   | Ali Bashir      | NCSR/1467/16  |
 | 6   | Gude berhanu    | NSR/436/16    |
 | 7   | Tekeba Tefera   | NSR/942/16    |
+
 ##  Contributions
 
 What this project implements, in the order it was built:
@@ -31,7 +32,7 @@ What this project implements, in the order it was built:
 7. **Decoder** that rebuilds the tree from the stored frequency table and walks it bit by bit.
 8. **Edge-case handling**: empty input, a single distinct symbol (given a 1-bit code instead of a 0-bit code), truncated or corrupt files.
 9. **Efficiency report**: Shannon entropy, average code length, payload ratio, total ratio, and an automatic round-trip check on every demo run.
-10. **Command-line interface**: `demo`, `compress`, `decompress`.
+10. **Command-line interface**: `demo`, `tree`, `info`, `bench`, `compress`, `decompress`, and `--help`.
 
 ---
 
@@ -41,13 +42,20 @@ Requires any C++17 compiler (g++, clang++, MinGW).
 
 ```bash
 g++ -std=c++17 -O2 -Wall -Wextra -o huffman huffman.cpp
+# or with Make:
+make
+make test
 ```
 
 ```bash
 ./huffman                              # demo on a built-in sentence
 ./huffman demo "any text"              # demo on your own text
+./huffman tree "hello huffman"         # print ASCII Huffman tree
 ./huffman compress   input.txt out.huf # compress a file
+./huffman info       out.huf           # inspect HUF1 header metadata
 ./huffman decompress out.huf back.txt  # decompress a file
+./huffman bench      input.txt         # benchmark encode/decode speed
+./huffman --help                       # show usage help
 ```
 
 On Windows PowerShell use `.\huffman.exe`. Verify a round trip with
@@ -184,12 +192,16 @@ truncated data, invalid tree path).
 
 ##  Files
 
-- `huffman.cpp` — the complete C++17 program
+- `huffman.hpp` — core Huffman tree, frequency counter, and `HUF1` codec
+- `huffman.cpp` — CLI entry point (`demo`, `tree`, `info`, `bench`, `compress`, `decompress`)
+- `tests/test_huffman.cpp` — automated unit tests for round-trips and corrupt-header rejection
+- `Makefile` — build and test automation (`make`, `make test`, `make clean`)
+- `.github/workflows/ci.yml` — GitHub Actions CI workflow (`g++` and `clang++`)
 - `README.md` — project documentation
 - `input.txt` — sample text input for compression tests
 - `.gitignore` — ignores compiled binaries and `.huf` test outputs
 
-- ---
+---
 
 ##  Conclusion
 
