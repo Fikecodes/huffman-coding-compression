@@ -47,8 +47,7 @@ g++ -std=c++17 -O2 -Wall -Wextra -o huffman huffman.cpp
 ```
 
 On Windows PowerShell use `.\huffman.exe`. Verify a round trip with
-`fc.exe /b input.txt back.txt` (Windows) or `cmp input.txt back.txt`
-(Linux/macOS).
+`fc.exe /b input.txt back.txt` (Windows) or `cmp input.txt back.txt`.
 
 ---
 
