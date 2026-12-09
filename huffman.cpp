@@ -5,6 +5,7 @@
 //         ./huffman demo "any text"       -> demo on your own text
 //         ./huffman tree "any text"       -> print ASCII Huffman tree
 //         ./huffman info out.huf          -> inspect HUF1 file header
+//         ./huffman bench [in.txt]        -> benchmark encode/decode speed
 //         ./huffman compress   in.txt out.huf
 //         ./huffman decompress out.huf back.txt
 
@@ -12,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -133,6 +135,33 @@ void printInfo(const Bytes& in) {
     }
 }
 
+void runBenchmark(const Bytes& data) {
+    using clock = std::chrono::steady_clock;
+
+    auto t0 = clock::now();
+    Bytes packed = compress(data);
+    auto t1 = clock::now();
+    Bytes restored = decompress(packed);
+    auto t2 = clock::now();
+
+    if (restored != data) throw std::runtime_error("benchmark round-trip failed");
+
+    double compMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    double decompMs = std::chrono::duration<double, std::milli>(t2 - t1).count();
+    double mb = static_cast<double>(data.size()) / (1024.0 * 1024.0);
+    double compSpeed = compMs > 0.0 ? mb / (compMs / 1000.0) : 0.0;
+    double decompSpeed = decompMs > 0.0 ? mb / (decompMs / 1000.0) : 0.0;
+    double ratio = data.empty() ? 0.0
+        : (static_cast<double>(packed.size()) / static_cast<double>(data.size())) * 100.0;
+
+    std::cout << std::fixed << std::setprecision(2)
+              << "Input size       : " << data.size() << " bytes\n"
+              << "Compressed size  : " << packed.size() << " bytes (" << ratio << " %)\n"
+              << "Compress time    : " << compMs << " ms (" << compSpeed << " MB/s)\n"
+              << "Decompress time  : " << decompMs << " ms (" << decompSpeed << " MB/s)\n"
+              << "Round-trip check : OK\n";
+}
+
 // ---------------------------------------------------------------------------
 Bytes readFile(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
@@ -166,6 +195,7 @@ void printUsage(std::ostream& os) {
        << "  huffman [demo [text]]         run demo and entropy/ratio report\n"
        << "  huffman tree [text]           print ASCII Huffman tree\n"
        << "  huffman info file.huf         inspect a HUF1 file header\n"
+       << "  huffman bench [file]          benchmark compression & decompression\n"
        << "  huffman compress   in out     compress a file to HUF1 format\n"
        << "  huffman decompress in out     decompress a HUF1 file\n"
        << "  huffman -h | --help           show this help message\n";
@@ -186,6 +216,19 @@ int main(int argc, char** argv) {
             printTree(Bytes(text.begin(), text.end()));
         } else if (mode == "info" && argc == 3) {
             printInfo(readFile(argv[2]));
+        } else if (mode == "bench" && argc <= 3) {
+            Bytes sample;
+            if (argc == 3) {
+                sample = readFile(argv[2]);
+            } else {
+                const std::string phrase = "huffman coding compresses frequent symbols into shorter bit sequences.\n";
+                sample.reserve(256 * 1024);
+                while (sample.size() < 256 * 1024) {
+                    sample.insert(sample.end(), phrase.begin(), phrase.end());
+                }
+                sample.resize(256 * 1024);
+            }
+            runBenchmark(sample);
         } else if (mode == "compress" && argc == 4) {
             Bytes in = readFile(argv[2]), out = compress(in);
             writeFile(argv[3], out);
