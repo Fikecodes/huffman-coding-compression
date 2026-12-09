@@ -1,6 +1,8 @@
 # Compiled binaries and object files
 huffman
 huffman.exe
+tests/test_huffman
+tests/test_huffman.exe
 *.o
 *.obj
 *.out
@@ -8,3 +10,4 @@ huffman.exe
 
 # Compressed test artifacts
 *.huf
+test_back.txt
