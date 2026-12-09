@@ -13,6 +13,7 @@ result is to the theoretical optimum.
 |-----|-----------------|---------------|
 | 1   | Fikadu Indrias  | NSR/1295/16   |
 | 2   | Zakariya Nasibu | NSR/1078/16   |
+| 3   | yadesa birhanu  | NSR/1018/16   |
 
 ##  Contributions
 
