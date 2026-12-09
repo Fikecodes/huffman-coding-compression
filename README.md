@@ -13,7 +13,11 @@ result is to the theoretical optimum.
 |-----|-----------------|---------------|
 | 1   | Fikadu Indrias  | NSR/1295/16   |
 | 2   | Zakariya Nasibu | NSR/1078/16   |
-| 3   | tekeba-kibat    | —             |
+| 3   | yadesa birhanu  | NSR/1018/16   |
+| 4   | Netsanet meseret| NSR/1491/16   |
+| 5   | Ali Bashir      | NCSR/1467/16  |
+| 6   | Gude berhanu    | NSR/436/16    |
+| 7   | Tekeba Tefera   | NSR/942/16    |
 
 ##  Contributions
 
