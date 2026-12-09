@@ -185,3 +185,15 @@ truncated data, invalid tree path).
 - `input.txt` — sample text input for compression tests
 - `.gitignore` — ignores compiled binaries and `.huf` test outputs
 
+- ---
+
+## 10. Conclusion
+
+This project implements Huffman coding from scratch in C++17, with a min-heap tree, a custom `HUF1` file format, edge-case handling, and an automatic round-trip check.
+
+- Average code length always stayed between H and H + 1, as the theory guarantees.
+- Skewed data such as English text shrank to about 56 % of its original size.
+- Random data and very small files do not benefit, because the frequency-table header outweighs the savings.
+
+Huffman coding is simple, optimal among prefix codes, and runs in O(n + k log k) time. Its main limits are the header overhead and coding each symbol independently, which is why modern compressors combine it with other methods such as LZ77 (as in DEFLATE).
+
