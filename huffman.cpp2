@@ -1,0 +1,351 @@
+// Huffman coding from scratch (C++17).
+// Build: g++ -std=c++17 -O2 -Wall -Wextra -o huffman huffman.cpp
+// Usage: huffman [demo [text] | compress input output | decompress input output]
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <iterator>
+#include <limits>
+#include <memory>
+#include <queue>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using Byte = std::uint8_t;
+using Bytes = std::vector<Byte>;
+using FreqTable = std::array<std::uint64_t, 256>;
+
+struct Node {
+    std::uint64_t frequency;
+    int symbol;
+    int minSymbol;
+    Node* left;
+    Node* right;
+};
+
+struct NodeOrder {
+    bool operator()(const Node* lhs, const Node* rhs) const {
+        if (lhs->frequency != rhs->frequency) return lhs->frequency > rhs->frequency;
+        return lhs->minSymbol > rhs->minSymbol;
+    }
+};
+
+class HuffmanTree {
+public:
+    explicit HuffmanTree(const FreqTable& frequencies) {
+        std::priority_queue<Node*, std::vector<Node*>, NodeOrder> queue;
+        for (int symbol = 0; symbol < 256; ++symbol) {
+            if (frequencies[symbol] == 0) continue;
+            nodes_.push_back(std::make_unique<Node>(Node{
+                frequencies[symbol], symbol, symbol, nullptr, nullptr}));
+            queue.push(nodes_.back().get());
+        }
+
+        while (queue.size() > 1) {
+            Node* left = queue.top();
+            queue.pop();
+            Node* right = queue.top();
+            queue.pop();
+            if (left->frequency > std::numeric_limits<std::uint64_t>::max() - right->frequency) {
+                throw std::runtime_error("input is too large to encode");
+            }
+            nodes_.push_back(std::make_unique<Node>(Node{
+                left->frequency + right->frequency, -1,
+                std::min(left->minSymbol, right->minSymbol), left, right}));
+            queue.push(nodes_.back().get());
+        }
+
+        if (!queue.empty()) {
+            root_ = queue.top();
+            buildCodes(root_, "");
+        }
+    }
+
+    const std::array<std::string, 256>& codes() const { return codes_; }
+    const Node* root() const { return root_; }
+
+private:
+    void buildCodes(const Node* node, const std::string& prefix) {
+        if (node->symbol >= 0) {
+            codes_[node->symbol] = prefix.empty() ? "0" : prefix;
+            return;
+        }
+        buildCodes(node->left, prefix + '0');
+        buildCodes(node->right, prefix + '1');
+    }
+
+    std::vector<std::unique_ptr<Node>> nodes_;
+    Node* root_ = nullptr;
+    std::array<std::string, 256> codes_{};
+};
+
+FreqTable countFrequencies(const Bytes& data) {
+    FreqTable frequencies{};
+    for (Byte value : data) ++frequencies[value];
+    return frequencies;
+}
+
+void appendLittleEndian(Bytes& output, std::uint64_t value, unsigned byteCount) {
+    for (unsigned index = 0; index < byteCount; ++index) {
+        output.push_back(static_cast<Byte>((value >> (index * 8)) & 0xff));
+    }
+}
+
+std::uint64_t readLittleEndian(const Bytes& input, std::size_t& offset, unsigned byteCount) {
+    if (offset > input.size() || input.size() - offset < byteCount) {
+        throw std::runtime_error("truncated compressed file");
+    }
+    std::uint64_t value = 0;
+    for (unsigned index = 0; index < byteCount; ++index) {
+        value |= static_cast<std::uint64_t>(input[offset++]) << (index * 8);
+    }
+    return value;
+}
+
+Bytes compress(const Bytes& data) {
+    const FreqTable frequencies = countFrequencies(data);
+    HuffmanTree tree(frequencies);
+    std::size_t symbolCount = 0;
+    std::uint64_t bitCount = 0;
+    for (std::size_t symbol = 0; symbol < frequencies.size(); ++symbol) {
+        if (frequencies[symbol] == 0) continue;
+        if (frequencies[symbol] > std::numeric_limits<std::uint32_t>::max()) {
+            throw std::runtime_error("a symbol occurs too many times for this file format");
+        }
+        ++symbolCount;
+        const std::uint64_t length = tree.codes()[symbol].size();
+        if (frequencies[symbol] > (std::numeric_limits<std::uint64_t>::max() - bitCount) / length) {
+            throw std::runtime_error("input is too large to encode");
+        }
+        bitCount += frequencies[symbol] * length;
+    }
+
+    Bytes output;
+    output.reserve(14 + 5 * symbolCount + static_cast<std::size_t>(bitCount / 8 + (bitCount % 8 != 0)));
+    output.insert(output.end(), {'H', 'U', 'F', '1'});
+    appendLittleEndian(output, data.size(), 8);
+    appendLittleEndian(output, symbolCount, 2);
+    for (std::size_t symbol = 0; symbol < frequencies.size(); ++symbol) {
+        if (frequencies[symbol] == 0) continue;
+        output.push_back(static_cast<Byte>(symbol));
+        appendLittleEndian(output, frequencies[symbol], 4);
+    }
+
+    Byte packed = 0;
+    unsigned usedBits = 0;
+    for (Byte value : data) {
+        for (char bit : tree.codes()[value]) {
+            if (bit == '1') packed |= static_cast<Byte>(1u << (7 - usedBits));
+            if (++usedBits == 8) {
+                output.push_back(packed);
+                packed = 0;
+                usedBits = 0;
+            }
+        }
+    }
+    if (usedBits != 0) output.push_back(packed);
+    return output;
+}
+
+Bytes decompress(const Bytes& input) {
+    if (input.size() < 14 || input[0] != 'H' || input[1] != 'U' ||
+        input[2] != 'F' || input[3] != '1') {
+        throw std::runtime_error("not a supported Huffman file");
+    }
+
+    std::size_t offset = 4;
+    const std::uint64_t originalSize = readLittleEndian(input, offset, 8);
+    const std::uint64_t symbolCount = readLittleEndian(input, offset, 2);
+    if (symbolCount > 256 || symbolCount > (input.size() - offset) / 5) {
+        throw std::runtime_error("invalid Huffman header");
+    }
+
+    FreqTable frequencies{};
+    std::uint64_t frequencySum = 0;
+    for (std::uint64_t index = 0; index < symbolCount; ++index) {
+        const Byte symbol = input[offset++];
+        const std::uint64_t frequency = readLittleEndian(input, offset, 4);
+        if (frequency == 0 || frequencies[symbol] != 0 ||
+            frequency > std::numeric_limits<std::uint64_t>::max() - frequencySum) {
+            throw std::runtime_error("invalid frequency table");
+        }
+        frequencies[symbol] = frequency;
+        frequencySum += frequency;
+    }
+    if (frequencySum != originalSize || (originalSize == 0) != (symbolCount == 0)) {
+        throw std::runtime_error("frequency table does not match the original size");
+    }
+
+    HuffmanTree tree(frequencies);
+    std::uint64_t bitCount = 0;
+    for (std::size_t symbol = 0; symbol < frequencies.size(); ++symbol) {
+        const std::uint64_t length = tree.codes()[symbol].size();
+        if (frequencies[symbol] != 0) {
+            if (frequencies[symbol] > (std::numeric_limits<std::uint64_t>::max() - bitCount) / length) {
+                throw std::runtime_error("invalid frequency table");
+            }
+            bitCount += frequencies[symbol] * length;
+        }
+    }
+
+    const std::uint64_t payloadSize = bitCount / 8 + (bitCount % 8 != 0);
+    if (payloadSize != input.size() - offset) throw std::runtime_error("invalid payload size");
+    const unsigned remainder = static_cast<unsigned>(bitCount % 8);
+    if (remainder != 0) {
+        const Byte paddingMask = static_cast<Byte>((1u << (8 - remainder)) - 1u);
+        if ((input.back() & paddingMask) != 0) throw std::runtime_error("invalid padding bits");
+    }
+    if (originalSize > std::numeric_limits<std::size_t>::max()) {
+        throw std::runtime_error("decoded file is too large for this system");
+    }
+
+    Bytes output;
+    output.reserve(static_cast<std::size_t>(originalSize));
+    std::array<std::uint64_t, 256> decodedFrequencies{};
+    const Node* root = tree.root();
+    if (root != nullptr && root->symbol >= 0) {
+        for (std::uint64_t bitIndex = 0; bitIndex < bitCount; ++bitIndex) {
+            const Byte packed = input[offset + static_cast<std::size_t>(bitIndex / 8)];
+            if (((packed >> (7 - bitIndex % 8)) & 1u) != 0) {
+                throw std::runtime_error("invalid single-symbol payload");
+            }
+            output.push_back(static_cast<Byte>(root->symbol));
+            ++decodedFrequencies[root->symbol];
+        }
+    } else if (root != nullptr) {
+        const Node* node = root;
+        for (std::uint64_t bitIndex = 0; bitIndex < bitCount; ++bitIndex) {
+            const Byte packed = input[offset + static_cast<std::size_t>(bitIndex / 8)];
+            const bool one = ((packed >> (7 - bitIndex % 8)) & 1u) != 0;
+            node = one ? node->right : node->left;
+            if (node == nullptr) throw std::runtime_error("invalid Huffman code");
+            if (node->symbol >= 0) {
+                output.push_back(static_cast<Byte>(node->symbol));
+                ++decodedFrequencies[node->symbol];
+                node = root;
+            }
+        }
+        if (node != root) throw std::runtime_error("incomplete Huffman code");
+    }
+
+    if (output.size() != originalSize || decodedFrequencies != frequencies) {
+        throw std::runtime_error("decoded data does not match the header");
+    }
+    return output;
+}
+
+Bytes readFile(const std::string& path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) throw std::runtime_error("cannot open input file: " + path);
+    const std::vector<char> raw((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    if (file.bad()) throw std::runtime_error("failed to read input file: " + path);
+    Bytes data;
+    data.reserve(raw.size());
+    for (char value : raw) data.push_back(static_cast<Byte>(static_cast<unsigned char>(value)));
+    return data;
+}
+
+void writeFile(const std::string& path, const Bytes& data) {
+    std::ofstream file(path, std::ios::binary);
+    if (!file) throw std::runtime_error("cannot open output file: " + path);
+    if (!data.empty()) {
+        file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    }
+    if (!file) throw std::runtime_error("failed to write output file: " + path);
+}
+
+std::string printable(int symbol) {
+    if (symbol == ' ') return "' '";
+    if (symbol == '\n') return "\\n";
+    if (symbol == '\r') return "\\r";
+    if (symbol == '\t') return "\\t";
+    if (symbol < 32 || symbol > 126) {
+        constexpr char hex[] = "0123456789abcdef";
+        return std::string("0x") + hex[(symbol >> 4) & 0xf] + hex[symbol & 0xf];
+    }
+    return std::string("'") + static_cast<char>(symbol) + "'";
+}
+
+void report(const Bytes& data) {
+    const FreqTable frequencies = countFrequencies(data);
+    HuffmanTree tree(frequencies);
+    const double size = static_cast<double>(data.size());
+    std::vector<int> symbols;
+    for (int symbol = 0; symbol < 256; ++symbol) {
+        if (frequencies[symbol] != 0) symbols.push_back(symbol);
+    }
+    std::stable_sort(symbols.begin(), symbols.end(), [&](int lhs, int rhs) {
+        return frequencies[lhs] > frequencies[rhs];
+    });
+
+    std::cout << "\nSymbol   Freq   Code\n---------------------\n";
+    double entropy = 0.0;
+    std::uint64_t totalBits = 0;
+    for (int symbol : symbols) {
+        std::cout << std::left << std::setw(8) << printable(symbol) << std::setw(7)
+                  << frequencies[symbol] << tree.codes()[symbol] << '\n';
+        const double probability = static_cast<double>(frequencies[symbol]) / size;
+        entropy -= probability * std::log2(probability);
+        totalBits += frequencies[symbol] * static_cast<std::uint64_t>(tree.codes()[symbol].size());
+    }
+    const double averageLength = size ? static_cast<double>(totalBits) / size : 0.0;
+    const std::uint64_t payloadBytes = totalBits / 8 + (totalBits % 8 != 0);
+    const Bytes packed = compress(data);
+
+    std::cout << std::fixed << std::setprecision(3)
+              << "\nOriginal size        : " << data.size() << " bytes (" << data.size() * 8 << " bits)\n"
+              << "Payload (bits only)  : " << totalBits << " bits = " << payloadBytes << " bytes\n"
+              << "Header               : " << 14 + 5 * symbols.size() << " bytes\n"
+              << "Total compressed     : " << packed.size() << " bytes\n"
+              << "Entropy H            : " << entropy << " bits/symbol\n"
+              << "Avg Huffman length   : " << averageLength << " bits/symbol\n"
+              << "Payload ratio        : " << (size ? static_cast<double>(totalBits) / (size * 8.0) * 100.0 : 0.0) << " % of original\n"
+              << "Total ratio          : " << (size ? static_cast<double>(packed.size()) / size * 100.0 : 0.0) << " % of original\n"
+              << "Round-trip check     : " << (decompress(packed) == data ? "OK" : "FAILED") << '\n';
+}
+
+void printUsage(const char* executable) {
+    std::cerr << "Usage: " << executable << " [demo [text] | compress input output | decompress input output]\n";
+}
+
+int main(int argc, char* argv[]) {
+    try {
+        if (argc == 1 || (argc >= 2 && std::string(argv[1]) == "demo")) {
+            if (argc > 3) {
+                printUsage(argv[0]);
+                return 2;
+            }
+            const std::string text = argc == 3
+                ? argv[2]
+                : "Huffman coding is a classic lossless compression algorithm.";
+            report(Bytes(text.begin(), text.end()));
+            return 0;
+        }
+        if (argc == 4 && std::string(argv[1]) == "compress") {
+            const Bytes packed = compress(readFile(argv[2]));
+            writeFile(argv[3], packed);
+            std::cout << "Compressed " << argv[2] << " to " << argv[3]
+                      << " (" << packed.size() << " bytes).\n";
+            return 0;
+        }
+        if (argc == 4 && std::string(argv[1]) == "decompress") {
+            const Bytes data = decompress(readFile(argv[2]));
+            writeFile(argv[3], data);
+            std::cout << "Decompressed " << argv[2] << " to " << argv[3]
+                      << " (" << data.size() << " bytes).\n";
+            return 0;
+        }
+        printUsage(argv[0]);
+        return 2;
+    } catch (const std::exception& error) {
+        std::cerr << "Error: " << error.what() << '\n';
+        return 1;
+    }
+}
+
